@@ -61,6 +61,86 @@ export async function savePlotCropHistory({ plotId, year, cropId }) {
   return result.data;
 }
 
+export async function updatePlotCropHistory({ plotId, historyId, cropId, year }) {
+  const numericPlotId = Number(plotId);
+  const numericHistoryId = Number(historyId);
+  if (!Number.isInteger(numericPlotId) || numericPlotId <= 0) {
+    throw new Error('ID ділянки має бути коректним числовим ідентифікатором.');
+  }
+  if (!Number.isInteger(numericHistoryId) || numericHistoryId <= 0) {
+    throw new Error('ID запису історії має бути коректним числовим ідентифікатором.');
+  }
+
+  const body = {};
+  if (cropId !== undefined) {
+    const resolvedCropId = resolveCropId(cropId);
+    if (!resolvedCropId) {
+      throw new Error('Необхідно обрати культуру зі списку.');
+    }
+    body.crop_id = resolvedCropId;
+  }
+  if (year !== undefined) {
+    const numericYear = Number(year);
+    if (!Number.isFinite(numericYear) || numericYear < 1900 || numericYear > CURRENT_YEAR + 1) {
+      throw new Error('Некоректний рік сезону.');
+    }
+    body.year = numericYear;
+  }
+
+  if (Object.keys(body).length === 0) {
+    throw new Error('Не вказано даних для оновлення запису історії.');
+  }
+
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error('Для оновлення історії увійдіть, будь ласка, до акаунта.');
+  }
+
+  const result = await apiRequest(`/api/v1/plots/${numericPlotId}/history/${numericHistoryId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!result.ok) {
+    throw new Error(result.message || 'Не вдалося оновити запис посіву на сервері.');
+  }
+
+  return result.data;
+}
+
+export async function deletePlotCropHistory({ plotId, historyId }) {
+  const numericPlotId = Number(plotId);
+  const numericHistoryId = Number(historyId);
+  if (!Number.isInteger(numericPlotId) || numericPlotId <= 0) {
+    throw new Error('ID ділянки має бути коректним числовим ідентифікатором.');
+  }
+  if (!Number.isInteger(numericHistoryId) || numericHistoryId <= 0) {
+    throw new Error('ID запису історії має бути коректним числовим ідентифікатором.');
+  }
+
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error('Для видалення запису історії увійдіть, будь ласка, до акаунта.');
+  }
+
+  const result = await apiRequest(`/api/v1/plots/${numericPlotId}/history/${numericHistoryId}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!result.ok) {
+    throw new Error(result.message || 'Не вдалося видалити запис посіву на сервері.');
+  }
+
+  return true;
+}
+
 export async function getFieldPlotsHistory(plots) {
   const historyMap = new Map();
   if (!Array.isArray(plots) || plots.length === 0) {
@@ -117,6 +197,7 @@ export function hydrateFieldSeasons(field, basePlots, historyMap) {
           return {
             ...plot,
             cropId: record ? record.crop_id : null,
+            historyId: record ? record.id : null,
           };
         }),
         updatedAt: new Date().toISOString(),

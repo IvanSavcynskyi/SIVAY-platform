@@ -35,6 +35,8 @@ export default function FieldStep({ onFieldReady }) {
   const [name, setName] = useState('');
   const [formError, setFormError] = useState('');
   const [savedFields, setSavedFields] = useState([]);
+  const [loadingFields, setLoadingFields] = useState(true);
+  const [fieldsError, setFieldsError] = useState('');
   const [previewField, setPreviewField] = useState(null);
   const [focus, setFocus] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -45,8 +47,14 @@ export default function FieldStep({ onFieldReady }) {
       .then((fields) => {
         if (!cancelled && Array.isArray(fields)) setSavedFields(fields);
       })
-      .catch(() => {
-        if (!cancelled) setSavedFields([]);
+      .catch((error) => {
+        if (!cancelled) {
+          setSavedFields([]);
+          setFieldsError(error?.message || 'Не вдалося завантажити збережені поля з сервера.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingFields(false);
       });
     return () => {
       cancelled = true;
@@ -164,22 +172,13 @@ export default function FieldStep({ onFieldReady }) {
     setSaving(true);
     setFormError('');
     try {
-      let field;
-      try {
-        field = await createField({
-          name: 'Демо-поле',
-          region: 'Полтавська область',
-          boundary: DEMO_BOUNDARY,
-          areaHa: polygonAreaHa(DEMO_BOUNDARY),
-        });
-      } catch {
-        field = await createFieldLocal({
-          name: 'Демо-поле',
-          region: 'Полтавська область',
-          boundary: DEMO_BOUNDARY,
-          areaHa: polygonAreaHa(DEMO_BOUNDARY),
-        });
-      }
+      const field = await createFieldLocal({
+        name: 'Демо-поле',
+        region: 'Полтавська область',
+        boundary: DEMO_BOUNDARY,
+        areaHa: polygonAreaHa(DEMO_BOUNDARY),
+        isDemo: true,
+      });
       onFieldReady(field);
     } catch (error) {
       setFormError(error.message || 'Не вдалося створити демо-поле.');
@@ -307,7 +306,13 @@ export default function FieldStep({ onFieldReady }) {
               </div>
             )}
 
-            {savedFields.length > 0 && (
+            {loadingFields && (
+              <p className="m-0 text-[13px] text-muted" role="status">Завантажуємо збережені поля…</p>
+            )}
+            {fieldsError && !loadingFields && (
+              <InfoNote tone="error">{fieldsError}</InfoNote>
+            )}
+            {!loadingFields && savedFields.length > 0 && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`${ids}-saved`} className="text-[13px] font-semibold text-brand-text">Або оберіть збережене поле</label>
                 <select id={`${ids}-saved`} className={INPUT_CLASS} defaultValue="" onChange={(e) => previewSaved(e.target.value)}>
