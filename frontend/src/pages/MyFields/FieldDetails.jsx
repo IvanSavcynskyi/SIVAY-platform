@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Button from '../../components/Button/Button';
+import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
+import GoogleMapView from '../../components/GoogleMap/GoogleMapView';
+import { FieldBoundaryLayer } from '../../components/GoogleMap/MapLayers';
+import { IconPin } from '../../components/AnalysisIcons/AnalysisIcons';
+import { useAuthModal } from '../../components/AuthModal/useAuthModal';
+import { useNotice } from '../../components/Notice/useNotice';
+import { useAuth } from '../../context/useAuth';
+import { navigate } from '../../router/navigation';
+import { getCropName, listCrops } from '../../services/cropsApi';
+import { deleteField, getFieldWithPlots } from '../../services/fieldsApi';
+import { formatHa } from '../../utils/format';
+import { pathBounds } from '../../utils/geo';
+import { InfoNote } from '../NewAnalysis/components/ui';
+import DeleteFieldModal from './components/DeleteFieldModal';
+import { buildNewAnalysisUrl } from './lib/fieldsHelpers';
+
+export default function FieldDetails({ fieldId }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { openAuth } = useAuthModal();
+  const { showNotice } = useNotice();
+
+  const [field, setField] = useState(null);
+  const [crops, setCrops] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const loadField = useCallback(() => {
+    setLoading(true);
+    setError('');
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !fieldId) {
+      return undefined;
+    }
+    let cancelled = false;
+    Promise.all([
+      getFieldWithPlots(fieldId),
+      listCrops().catch(() => []),
+    ])
+      .then(([loadedField, loadedCrops]) => {
+        if (!cancelled) {
+          setField(loadedField);
+          setCrops(Array.isArray(loadedCrops) ? loadedCrops : []);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err?.message || 'Не вдалося завантажити дані поля.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, isAuthenticated, fieldId, reloadTick]);
+
+  const hasGeometry = Array.isArray(field?.boundary) && field.boundary.length >= 3;
+  const focus = useMemo(() => {
+    if (!hasGeometry) return null;
+    const bounds = pathBounds(field.boundary);
+    return bounds ? { bounds } : null;
+  }, [hasGeometry, field]);
+
+  const seasonEntries = useMemo(() => {
+    if (!field?.seasons || typeof field.seasons !== 'object') return [];
+    return Object.values(field.seasons).sort((a, b) => Number(b.year) - Number(a.year));
+  }, [field]);
+
+  const currentPlots = seasonEntries[0]?.plots || [];
+
+  const handleConfirmDelete = async () => {
+    if (!field) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteField(field.id);
+      showNotice(`Поле «${field.name}» видалено.`);
+      navigate('/fields');
+    } catch (err) {
+      setDeleteError(err?.message || 'Не вдалося видалити поле.');
+      setDeleting(false);
+    }
+  };
+
+  if (isLoading || (isAuthenticated && loading)) {
+    return (
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-10 md:px-8 xl:px-20" aria-busy="true">
+        <div className="h-24 animate-pulse rounded-3xl border border-border-soft bg-surface-alt" />
+        <div className="mt-4 h-72 animate-pulse rounded-3xl border border-border-soft bg-surface-alt" />
+      </main>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <main className="mx-auto max-w-[720px] px-4 py-16 text-center">
+        <h1 className="m-0 text-[28px] font-bold text-brand-text">Деталі поля</h1>
+        <p className="m-0 mt-3 text-[16px] text-muted">
+          Увійдіть в акаунт, щоб переглянути інформацію про поле.
+        </p>
+        <div className="mt-6 flex justify-center">
+          <Button size="sm" onClick={() => openAuth('signin')}>
+            Увійти в акаунт
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (error || !field) {
+    return (
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-10 md:px-8 xl:px-20">
+        <div className="flex flex-col gap-4 rounded-3xl border border-[#f3c9c5] bg-white p-6">
+          <InfoNote tone="error">
+            <strong>Не вдалося відкрити поле.</strong>
+            <br />
+            {error || 'Поле не знайдено або у вас немає доступу.'}
+          </InfoNote>
+          <div className="flex flex-wrap gap-3">
+            <Button size="sm" onClick={loadField}>
+              Повторити
+            </Button>
+            <Button variant="secondary" size="sm" href="/fields">
+              Повернутися до списку полів
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14">
+      <header className="mb-6 flex flex-col gap-4 rounded-3xl border border-border-soft bg-white p-5 shadow-[0_8px_10px_rgba(13,45,32,0.06)] md:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="m-0 text-[12px] font-bold tracking-[0.5px] text-brand-dark uppercase">
+              Картка поля
+            </p>
+            <h1 className="m-0 mt-1 text-[28px] leading-[1.15] font-bold text-brand-text md:text-[36px]">
+              {field.name}
+            </h1>
+            <p className="m-0 mt-1 text-[15px] text-muted">
+              {field.region || 'Регіон не вказано'} · <strong className="text-brand-text">{formatHa(field.areaHa)}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button variant="secondary" size="sm" href="/fields">
+              Усі поля
+            </Button>
+            <Button size="sm" href={buildNewAnalysisUrl(field.id)}>
+              Новий аналіз
+            </Button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError('');
+                setDeleteOpen(true);
+              }}
+              className="cursor-pointer rounded-xl border border-[#f3c9c5] bg-danger-soft px-4 py-2.5 text-[14px] font-semibold text-danger hover:opacity-90"
+            >
+              Видалити
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <section
+          className="flex flex-col gap-3 rounded-3xl border border-border-soft bg-white p-4 shadow-[0_8px_10px_rgba(13,45,32,0.06)] md:p-5"
+          aria-label="Карта поля"
+        >
+          <h2 className="m-0 text-[18px] font-bold text-brand-text">Межі поля на карті</h2>
+          {hasGeometry ? (
+            <ErrorBoundary title="Помилка карти" message="Не вдалося відобразити карту поля.">
+              <GoogleMapView
+                focus={focus}
+                className="h-[280px] w-full md:h-[340px]"
+                ariaLabel={`Карта поля ${field.name}`}
+              >
+                <FieldBoundaryLayer path={field.boundary} editable={false} showVertices={false} />
+              </GoogleMapView>
+            </ErrorBoundary>
+          ) : (
+            <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-main bg-surface-panel p-6 text-center">
+              <IconPin size={24} className="text-muted" />
+              <p className="m-0 text-[14px] font-semibold text-brand-text">Геометрія поля відсутня</p>
+            </div>
+          )}
+        </section>
+
+        <section
+          className="flex flex-col gap-3 rounded-3xl border border-border-soft bg-white p-5 shadow-[0_8px_10px_rgba(13,45,32,0.06)]"
+          aria-labelledby="plots-heading"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="plots-heading" className="m-0 text-[18px] font-bold text-brand-text">
+              Ділянки поля
+            </h2>
+            <span className="rounded-full bg-brand-tint px-2.5 py-0.5 text-[12px] font-semibold text-brand-dark">
+              {currentPlots.length}
+            </span>
+          </div>
+
+          {currentPlots.length === 0 ? (
+            <p className="m-0 text-[14px] text-muted">Ділянок не знайдено.</p>
+          ) : (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {currentPlots.map((plot) => (
+                <li
+                  key={plot.id ?? plot.label}
+                  className="flex items-center justify-between rounded-2xl bg-surface-panel px-4 py-3"
+                >
+                  <span className="text-[15px] font-bold text-brand-text">
+                    Ділянка {plot.label}
+                  </span>
+                  <span className="text-[14px] font-semibold text-brand-dark">
+                    {formatHa(plot.areaHa)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <section
+        className="mt-5 flex flex-col gap-4 rounded-3xl border border-border-soft bg-white p-5 shadow-[0_8px_10px_rgba(13,45,32,0.06)] md:p-6"
+        aria-labelledby="history-heading"
+      >
+        <h2 id="history-heading" className="m-0 text-[20px] font-bold text-brand-text">
+          Історія посівів за роками
+        </h2>
+
+        {seasonEntries.length === 0 ||
+        seasonEntries.every((s) => s.plots.every((p) => !p.cropId)) ? (
+          <InfoNote tone="info">
+            Історію посівів для цього поля ще не додано. Ви можете вказати попередні культури під час запуску нового аналізу.
+          </InfoNote>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {seasonEntries.map((season) => (
+              <div key={season.year} className="rounded-2xl border border-border-soft p-4">
+                <div className="mb-2.5 text-[16px] font-bold text-brand-text">
+                  Сезон {season.year}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {season.plots.map((plot) => {
+                    const cropLabel = plot.cropId ? getCropName(plot.cropId, crops) : null;
+                    return (
+                      <div
+                        key={`${season.year}-${plot.id ?? plot.label}`}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-surface-panel px-3.5 py-2.5 text-[14px]"
+                      >
+                        <span className="font-semibold text-brand-text">
+                          Ділянка {plot.label} ({formatHa(plot.areaHa)})
+                        </span>
+                        <span className={cropLabel ? 'font-bold text-brand-dark' : 'text-muted'}>
+                          {cropLabel || 'Не вказано'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <DeleteFieldModal
+        field={deleteOpen ? field : null}
+        deleting={deleting}
+        error={deleteError}
+        onCancel={() => !deleting && setDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+      />
+    </main>
+  );
+}

@@ -3,6 +3,7 @@ import { useAuth } from '../../context/useAuth';
 import { useAuthModal } from '../../components/AuthModal/useAuthModal';
 import { getCropName } from '../../constants/crops';
 import { listCrops } from '../../services/cropsApi';
+import { getFieldWithPlots } from '../../services/fieldsApi';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import { submitAnalysisRequest } from '../../services/analysisApi';
 import { formatHa, plotsWord } from '../../utils/format';
@@ -11,6 +12,7 @@ import AccordionSection from './components/AccordionSection';
 import CropsStep from './components/CropsStep';
 import FieldStep from './components/FieldStep';
 import SeasonsStep from './components/SeasonsStep';
+import { InfoNote } from './components/ui';
 
 export default function NewAnalysis() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -26,13 +28,46 @@ export default function NewAnalysis() {
     listCrops().catch(() => {});
   }, []);
 
+  const requestedFieldId =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fieldId') : null;
+
   const [openStep, setOpenStep] = useState(1);
   const [field, setField] = useState(null);
+  const [preloadingField, setPreloadingField] = useState(Boolean(requestedFieldId));
+  const [preloadError, setPreloadError] = useState('');
   const [seasonYear, setSeasonYear] = useState(null);
   const [selectedCrops, setSelectedCrops] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [submitError, setSubmitError] = useState('');
+
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !requestedFieldId) return undefined;
+
+    let cancelled = false;
+    getFieldWithPlots(requestedFieldId)
+      .then((loaded) => {
+        if (cancelled) return;
+        setField(loaded);
+        setSeasonYear(null);
+        setSelectedCrops([]);
+        setResult(null);
+        setPreloadError('');
+        setOpenStep(2);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPreloadError(err?.message || 'Не вдалося завантажити вибране поле або у вас немає доступу.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPreloadingField(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, isAuthenticated, requestedFieldId]);
 
   const season = field?.seasons && seasonYear ? field.seasons[seasonYear] : null;
   const seasonPlots = Array.isArray(season?.plots) ? season.plots.filter(Boolean) : [];
@@ -119,6 +154,12 @@ export default function NewAnalysis() {
       </header>
 
       <div className="flex flex-col gap-3.5">
+        {preloadingField && (
+          <InfoNote tone="info">Завантажуємо вибране поле та перевіряємо доступ…</InfoNote>
+        )}
+        {preloadError && (
+          <InfoNote tone="error">{preloadError}</InfoNote>
+        )}
         <AccordionSection
           {...sectionProps(1)}
           title="Оберіть поле"
