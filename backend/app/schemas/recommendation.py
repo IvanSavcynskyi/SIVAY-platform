@@ -1,0 +1,156 @@
+from datetime import date
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+SeasonPeriod = Literal["winter", "spring", "summer"]
+InputLevel = Literal["high", "low"]
+IrrigationType = Literal["none", "irrigated"]
+MLRecommendationStatus = Literal["ok", "limited", "needs_input", "abstain", "error"]
+
+
+class TargetSeasonSchema(BaseModel):
+    """Цільовий сезон урожаю для підбору культур."""
+
+    harvest_year: int = Field(..., ge=1900, le=2100)
+    include: list[SeasonPeriod] = Field(..., min_length=1)
+
+
+class ManagementSchema(BaseModel):
+    """Параметри агротехнології та зрошення."""
+
+    input_level: InputLevel = "high"
+    irrigation: IrrigationType = "none"
+
+
+class ConstraintsSchema(BaseModel):
+    """Обмеження на вибір культур."""
+
+    excluded_crops: list[str] = Field(default_factory=list)
+
+
+class RecommendationOptionsSchema(BaseModel):
+    """Налаштування формату відповіді ML-сервісу."""
+
+    max_results: int = Field(default=5, ge=1, le=5)
+    language: str = "uk"
+
+
+class RecommendationRequest(BaseModel):
+    """Вхідна схема запиту від фронтенду (без геометрії та історії — їх дістає бекенд із БД)."""
+
+    as_of_date: date = Field(default_factory=date.today)
+    target_season: TargetSeasonSchema
+    management: ManagementSchema = Field(default_factory=ManagementSchema)
+    constraints: ConstraintsSchema = Field(default_factory=ConstraintsSchema)
+    economics: dict[str, Any] | None = None
+    personalization: dict[str, Any] | None = None
+    options: RecommendationOptionsSchema = Field(
+        default_factory=RecommendationOptionsSchema
+    )
+
+    @field_validator("as_of_date", mode="before")
+    @classmethod
+    def default_as_of_date(cls, value: Any) -> Any:
+        return date.today() if value is None else value
+
+    @field_validator("management", mode="before")
+    @classmethod
+    def default_management(cls, value: Any) -> Any:
+        return ManagementSchema() if value is None else value
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def default_constraints(cls, value: Any) -> Any:
+        return ConstraintsSchema() if value is None else value
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def default_options(cls, value: Any) -> Any:
+        return RecommendationOptionsSchema() if value is None else value
+
+
+class MLFieldSchema(BaseModel):
+    """Геометрія та ідентифікатор ділянки у контракті ML-моделі."""
+
+    field_id: str
+    geometry: dict[str, Any]
+    crs: str = "EPSG:4326"
+
+
+class MLCropHistoryItemSchema(BaseModel):
+    """Елемент історії посівів у контракті ML-моделі."""
+
+    crop: str
+    year: int
+
+
+class MLRecommendationRequest(BaseModel):
+    """Повний payload запиту до зовнішнього ML-сервісу."""
+
+    field: MLFieldSchema
+    as_of_date: date
+    target_season: TargetSeasonSchema
+    crop_history: list[MLCropHistoryItemSchema] = Field(default_factory=list)
+    management: ManagementSchema = Field(default_factory=ManagementSchema)
+    constraints: ConstraintsSchema = Field(default_factory=ConstraintsSchema)
+    economics: dict[str, Any] | None = None
+    personalization: dict[str, Any] | None = None
+    options: RecommendationOptionsSchema = Field(
+        default_factory=RecommendationOptionsSchema
+    )
+
+
+class RecommendationEconomicsSchema(BaseModel):
+    """Економічні показники рекомендованої культури."""
+
+    price_uah_t: float | None = None
+    price_date: date | str | None = None
+    yield_t_field: float | None = None
+    revenue_uah_field: float | None = None
+    costs_uah_field: float | None = None
+    margin_uah_field: float | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+
+class RecommendationResultItemSchema(BaseModel):
+    """Окрема рекомендована культура з рейтингом та поясненням."""
+
+    rank: int
+    crop_id: str
+    name_uk: str | None = None
+    score: float | None = None
+    score_explanation: str | None = None
+    economics: RecommendationEconomicsSchema | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+
+class MLRecommendationResponse(BaseModel):
+    """Сира схема відповіді від зовнішнього ML-сервісу."""
+
+    recommendation_id: str | None = None
+    snapshot_id: str | None = None
+    status: MLRecommendationStatus
+    as_of_date: date | str | None = None
+    demo: bool = False
+    results: list[RecommendationResultItemSchema] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    message: str | None = None
+    detail: Any = None
+    missing_inputs: list[str] | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+    @field_validator("results", "warnings", mode="before")
+    @classmethod
+    def coerce_none_to_list(cls, value: Any) -> Any:
+        return [] if value is None else value
+
+
+class RecommendationResponse(MLRecommendationResponse):
+    """Відформатована відповідь рекомендацій для фронтенду."""
+
+    plot_id: int
+    field_id: int

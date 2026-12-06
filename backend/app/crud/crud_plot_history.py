@@ -2,6 +2,7 @@ from typing import Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.plot_history import PlotHistory
 from app.schemas.plot_history import PlotHistoryCreate, PlotHistoryUpdate
@@ -89,6 +90,20 @@ async def get_history_by_plot_id(
         select(PlotHistory)
         .where(PlotHistory.plot_id == plot_id)
         .order_by(PlotHistory.year.desc())
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+async def get_history_with_crops_by_plot_id(
+    db: AsyncSession, *, plot_id: int
+) -> Sequence[PlotHistory]:
+    """Повертає історію посівів ділянки з підвантаженими культурами (за зростанням року)."""
+    stmt = (
+        select(PlotHistory)
+        .options(selectinload(PlotHistory.crop))
+        .where(PlotHistory.plot_id == plot_id)
+        .order_by(PlotHistory.year.asc())
     )
     result = await db.execute(stmt)
     return result.scalars().all()

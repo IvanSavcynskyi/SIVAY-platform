@@ -3,11 +3,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, verify_plot_access
 from app.core.database import get_db
 from app.crud.crud_crop import get_crop_by_id
-from app.crud.crud_field import get_field
-from app.crud.crud_plot import get_plot
 from app.crud.crud_plot_history import (
     create_or_upsert_history,
     delete_history,
@@ -24,21 +22,6 @@ from app.schemas.plot_history import (
 )
 
 router = APIRouter()
-
-
-async def verify_plot_access(
-    db: AsyncSession, plot_id: int, user_id: int
-):
-    """Перевіряє існування ділянки та доступ поточного користувача через батьківське поле."""
-    plot = await get_plot(db=db, plot_id=plot_id)
-    if not plot:
-        raise HTTPException(status_code=404, detail="Ділянку не знайдено")
-
-    field = await get_field(db=db, field_id=plot.field_id)
-    if not field or field.user_id != user_id:
-        raise HTTPException(status_code=403, detail="Немає доступу до цієї ділянки")
-
-    return plot
 
 
 @router.post("/", response_model=PlotHistoryResponse, status_code=status.HTTP_201_CREATED)
