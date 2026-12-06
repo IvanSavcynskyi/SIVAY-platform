@@ -19,7 +19,7 @@ const DEMO_BOUNDARY = [
   { lat: 49.504522, lng: 34.5 },
 ];
 
-export default function FieldStep({ onFieldReady }) {
+export default function FieldStep({ onFieldReady, createOnly = false }) {
   const ids = useId();
   const [tab, setTab] = useState('search');
   const [mode, setMode] = useState('locate');
@@ -35,13 +35,16 @@ export default function FieldStep({ onFieldReady }) {
   const [name, setName] = useState('');
   const [formError, setFormError] = useState('');
   const [savedFields, setSavedFields] = useState([]);
-  const [loadingFields, setLoadingFields] = useState(true);
+  const [loadingFields, setLoadingFields] = useState(!createOnly);
   const [fieldsError, setFieldsError] = useState('');
   const [previewField, setPreviewField] = useState(null);
   const [focus, setFocus] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (createOnly) {
+      return undefined;
+    }
     let cancelled = false;
     listFields()
       .then((fields) => {
@@ -59,7 +62,7 @@ export default function FieldStep({ onFieldReady }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [createOnly]);
 
   const trimmed = query.trim();
   useEffect(() => {
@@ -306,13 +309,13 @@ export default function FieldStep({ onFieldReady }) {
               </div>
             )}
 
-            {loadingFields && (
+            {!createOnly && loadingFields && (
               <p className="m-0 text-[13px] text-muted" role="status">Завантажуємо збережені поля…</p>
             )}
-            {fieldsError && !loadingFields && (
+            {!createOnly && fieldsError && !loadingFields && (
               <InfoNote tone="error">{fieldsError}</InfoNote>
             )}
-            {!loadingFields && savedFields.length > 0 && (
+            {!createOnly && !loadingFields && savedFields.length > 0 && (
               <div className="flex flex-col gap-2">
                 <label htmlFor={`${ids}-saved`} className="text-[13px] font-semibold text-brand-text">Або оберіть збережене поле</label>
                 <select id={`${ids}-saved`} className={INPUT_CLASS} defaultValue="" onChange={(e) => previewSaved(e.target.value)}>
@@ -330,7 +333,7 @@ export default function FieldStep({ onFieldReady }) {
             <Button className="h-[52px] w-full text-base" onClick={startDrawing}>
               <span className="inline-flex items-center gap-2"><IconPolygon size={18} />Позначити межі поля</span>
             </Button>
-            {!isMapsConfigured() && (
+            {!createOnly && !isMapsConfigured() && (
               <div className="flex flex-col gap-2 rounded-[14px] border border-dashed border-border-main p-3.5">
                 <p className="m-0 text-[13px] leading-[1.5] text-muted">Ключ Google Maps не налаштовано. Щоб переглянути наступні кроки без карти, створіть демо-поле (лише для перегляду, зберігається у вашому браузері).</p>
                 <Button variant="secondary" size="sm" className="w-full" disabled={saving} onClick={createDemoField}>Створити демо-поле (без карти)</Button>

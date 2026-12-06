@@ -1,6 +1,6 @@
 export const NAV_LINKS = [
   { id: 'home', label: 'Головна', href: '/', icon: 'home', ready: true },
-  { id: 'fields', label: 'Мої поля', href: '/fields', icon: 'map', ready: false },
+  { id: 'fields', label: 'Мої поля', href: '/fields', icon: 'map', ready: true },
   { id: 'analysis', label: 'Аналіз', href: '/analysis/new', icon: 'chart', ready: true },
   { id: 'history', label: 'Історія', href: '/history', icon: 'clock', ready: false },
   { id: 'profile', label: 'Профіль', href: '/profile', icon: 'user', ready: false },
