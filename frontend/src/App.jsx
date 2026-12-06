@@ -2,6 +2,7 @@ import { usePathname } from './router/navigation';
 import PublicLayout from './layouts/PublicLayout';
 import Home from './pages/Home/Home';
 import NewAnalysis from './pages/NewAnalysis/NewAnalysis';
+import AnalysisResults from './pages/AnalysisResults/AnalysisResults';
 import Privacy from './pages/Privacy/Privacy';
 import Terms from './pages/Terms/Terms';
 import Contacts from './pages/Contacts/Contacts';
@@ -18,6 +19,23 @@ export default function App() {
     return (
       <PublicLayout activeLink="analysis">
         <NewAnalysis />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath === '/analysis/results/demo') {
+    return (
+      <PublicLayout activeLink="analysis">
+        <AnalysisResults mode="demo" />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath.startsWith('/analysis/results/')) {
+    const analysisId = currentPath.slice('/analysis/results/'.length);
+    return (
+      <PublicLayout activeLink="analysis">
+        <AnalysisResults mode="by-id" analysisId={analysisId} />
       </PublicLayout>
     );
   }

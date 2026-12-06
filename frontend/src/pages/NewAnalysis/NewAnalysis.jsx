@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import AppLink from '../../components/AppLink/AppLink';
 import { useAuth } from '../../context/useAuth';
 import { useAuthModal } from '../../components/AuthModal/useAuthModal';
 import { getCropName } from '../../constants/crops';
@@ -112,7 +113,15 @@ export default function NewAnalysis() {
     <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14">
       <header className="mb-6 flex flex-col gap-2 md:mb-7">
         <p className="m-0 text-[13px] font-bold tracking-[0.4px] text-brand-dark uppercase">Новий розрахунок</p>
-        <h1 className="m-0 text-[32px] leading-[1.14] font-bold text-brand-text md:text-[42px]">Новий аналіз</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="m-0 text-[32px] leading-[1.14] font-bold text-brand-text md:text-[42px]">Новий аналіз</h1>
+          <AppLink
+            href="/analysis/results/demo"
+            className="text-[14px] font-semibold text-brand-dark hover:underline"
+          >
+            Переглянути приклад результатів →
+          </AppLink>
+        </div>
         <p className="m-0 max-w-[720px] text-[15px] leading-[1.55] text-muted md:text-[17px]">
           Оберіть поле, додайте культури сезону та розрахуйте найкращий варіант для господарства.
         </p>
