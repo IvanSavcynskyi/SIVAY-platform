@@ -48,25 +48,29 @@ export async function listCrops({ forceRefresh = false } = {}) {
   }
 
   const token = getStoredToken();
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
-  try {
-    const response = await apiRequest('/api/v1/crops/?limit=500', { headers });
-
-    if (response.ok && Array.isArray(response.data) && response.data.length > 0) {
-      cachedCrops = response.data.map((c) => ({
-        id: c.id,
-        name: c.name,
-        group: inferGroup(c.name),
-        slug: String(c.id),
-      }));
-      return cachedCrops;
-    }
-  } catch {
-    // Fall back to built-in list if API call fails
+  if (!token) {
+    return FALLBACK_CROPS;
   }
 
-  return FALLBACK_CROPS;
+  const response = await apiRequest('/api/v1/crops/?limit=500', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw new Error(response.message || 'Не вдалося завантажити довідник культур із сервера.');
+  }
+
+  if (Array.isArray(response.data) && response.data.length > 0) {
+    cachedCrops = response.data.map((c) => ({
+      id: c.id,
+      name: c.name,
+      group: inferGroup(c.name),
+      slug: String(c.id),
+    }));
+    return cachedCrops;
+  }
+
+  return [];
 }
 
 export function getCropName(id, cropsList = null) {

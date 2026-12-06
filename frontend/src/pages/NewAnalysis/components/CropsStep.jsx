@@ -14,19 +14,52 @@ export default function CropsStep({ field, season, selectedIds, onChange, onBack
   const [proposalName, setProposalName] = useState('');
   const [proposalError, setProposalError] = useState('');
   const [proposals, setProposals] = useState([]);
-  const [cropsList, setCropsList] = useState(CROPS);
+  const [cropsList, setCropsList] = useState(field?.isDemo ? CROPS : []);
+  const [loadingCrops, setLoadingCrops] = useState(!field?.isDemo);
+  const [cropsError, setCropsError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    listCrops().then((list) => {
-      if (!cancelled && Array.isArray(list) && list.length > 0) {
-        setCropsList(list);
-      }
-    });
+    listCrops()
+      .then((list) => {
+        if (!cancelled) {
+          setCropsList(Array.isArray(list) ? list : []);
+          setCropsError('');
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          if (field?.isDemo) {
+            setCropsList(CROPS);
+          } else {
+            setCropsList([]);
+            setCropsError(error?.message || 'Не вдалося завантажити довідник культур із сервера.');
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCrops(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [field?.isDemo]);
+
+  const retryLoadCrops = () => {
+    setLoadingCrops(true);
+    setCropsError('');
+    listCrops({ forceRefresh: true })
+      .then((list) => {
+        setCropsList(Array.isArray(list) ? list : []);
+      })
+      .catch((error) => {
+        setCropsList([]);
+        setCropsError(error?.message || 'Не вдалося завантажити довідник культур із сервера.');
+      })
+      .finally(() => {
+        setLoadingCrops(false);
+      });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +130,16 @@ export default function CropsStep({ field, season, selectedIds, onChange, onBack
             <input id={`${ids}-q`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Пошук культури" className="min-w-0 flex-1 bg-transparent text-[15px] text-brand-text placeholder:text-muted" />
           </div>
 
-          {filtered.length === 0 ? (
+          {loadingCrops ? (
+            <p className="m-0 rounded-[14px] border border-border-soft p-4 text-[14px] text-muted" role="status">Завантажуємо довідник культур…</p>
+          ) : cropsError ? (
+            <InfoNote tone="error">
+              <div className="flex flex-col gap-2">
+                <span>{cropsError}</span>
+                <Button variant="secondary" size="sm" className="self-start" onClick={retryLoadCrops}>Спробувати знову</Button>
+              </div>
+            </InfoNote>
+          ) : filtered.length === 0 ? (
             <p className="m-0 rounded-[14px] border border-border-soft p-4 text-[14px] text-muted" role="status">Нічого не знайдено. Запропонуйте власну культуру.</p>
           ) : (
             <ul className="m-0 list-none overflow-hidden rounded-[14px] border border-border-soft bg-white p-0" aria-label="Культури">
@@ -152,10 +194,10 @@ export default function CropsStep({ field, season, selectedIds, onChange, onBack
       </div>
 
       {result && (
-        <InfoNote tone="success">
-          <strong>Дані для аналізу збережено (запит {result.id.slice(-6)}).</strong>
+        <InfoNote tone="info">
+          <strong>Дані підготовлено до аналізу (сезон {result.payload?.previousSeasonYear} → врожай {result.payload?.targetHarvestYear}).</strong>
           <br />
-          Розрахунок культур ще не підключено: на цьому кроці немає сервісу аналізу, тому результатів, прибутковості чи прогнозів тут немає навмисно.
+          {result.message || 'Розрахунок культур ще не підключено: на цьому кроці немає серверного сервісу аналізу.'}
         </InfoNote>
       )}
 

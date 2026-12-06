@@ -77,9 +77,9 @@ export default function NewAnalysis() {
     try {
       setResult(
         await submitAnalysisRequest({
-          fieldId: field.id,
-          season: season.year,
-          plots: seasonPlots.map((p) => ({ id: p.id, label: p.label, areaHa: p.areaHa, cropId: p.cropId })),
+          field,
+          season,
+          plots: seasonPlots,
           candidateCropIds: selectedCrops,
         }),
       );

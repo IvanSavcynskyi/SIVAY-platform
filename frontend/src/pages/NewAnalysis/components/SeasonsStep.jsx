@@ -59,11 +59,15 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
 
   useEffect(() => {
     let cancelled = false;
-    listCrops().then((list) => {
-      if (!cancelled && Array.isArray(list) && list.length > 0) {
-        setCropsList(list);
-      }
-    });
+    listCrops()
+      .then((list) => {
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          setCropsList(list);
+        }
+      })
+      .catch(() => {
+        // Keep default list if server directory is temporarily unavailable
+      });
     return () => {
       cancelled = true;
     };
