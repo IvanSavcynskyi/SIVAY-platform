@@ -20,11 +20,13 @@ import {
 } from '../src/services/historyApi.js';
 import {
   clearCropsCache,
+  filterModelSupportedCrops,
   listCrops,
 } from '../src/services/cropsApi.js';
 import {
   createField as createDemoField,
   createSeason,
+  getLatestAnalysisResult,
   prepareAnalysisPayload,
   saveCropRecord,
   saveSeasonLayout,
@@ -439,16 +441,60 @@ test('7. prepareAnalysisPayload & submitAnalysisRequest: filters unconfirmed loc
   assert.equal(payload.cropHistory.length, 2);
   assert.ok(payload.cropHistory.every((h) => Number.isInteger(h.plotId) && Number.isInteger(h.historyId)));
 
+  setStoredToken('test_jwt_token');
+  const sentBodies = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (url.startsWith('/api/v1/crops/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { id: 1, name: 'Пшениця озима', code: 'wheat_winter' },
+          { id: 2, name: 'Кукурудза', code: 'maize_grain' },
+          { id: 3, name: 'Соняшник', code: 'sunflower' },
+          { id: 7, name: 'Жито', code: 'rye' },
+          { id: 99, name: 'Локальна трава', code: null },
+        ],
+      };
+    }
+    if (url === '/api/v1/plots/701/recommendations' && options.method === 'POST') {
+      sentBodies.push(JSON.parse(options.body));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          plot_id: 701,
+          field_id: 42,
+          recommendation_id: 'rec-701',
+          status: 'ok',
+          results: [{ rank: 1, crop_id: 'maize_grain', name_uk: 'Кукурудза', score: 0.91 }],
+          warnings: [],
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ detail: 'Not found' }) };
+  };
+
   const response = await submitAnalysisRequest({
     field: serverField,
     season: serverField.seasons[CURRENT_YEAR],
     plots: serverField.seasons[CURRENT_YEAR].plots,
     candidateCropIds: [2, 3],
+    targetHarvestYear: CURRENT_YEAR + 1,
+    seasonPeriods: ['spring', 'summer'],
+    management: { inputLevel: 'low', irrigation: 'irrigated' },
   });
 
-  assert.equal(response.status, 'not_implemented_on_backend');
-  assert.equal(response.readyForSubmission, true);
-  assert.equal(response.id, null);
+  assert.equal(response.status, 'ok');
+  assert.equal(response.recommendation_id, 'rec-701');
+  assert.equal(sentBodies.length, 1);
+  assert.deepEqual(sentBodies[0].target_season, { harvest_year: CURRENT_YEAR + 1, include: ['spring', 'summer'] });
+  assert.deepEqual(sentBodies[0].management, { input_level: 'low', irrigation: 'irrigated' });
+  assert.deepEqual(sentBodies[0].constraints.excluded_crops, ['wheat_winter']);
+  assert.equal(sentBodies[0].economics, undefined);
+
+  const cached = getLatestAnalysisResult('rec-701');
+  assert.equal(cached?.result?.recommendation_id, 'rec-701');
 
   assert.throws(
     () =>
@@ -611,4 +657,94 @@ test('11. Demo mode: creates demo field, adds seasons, edits layout and saves cr
   ]);
   assert.equal(withLayout.seasons[CURRENT_YEAR - 1].plots.length, 2);
   assert.equal(withLayout.seasons[CURRENT_YEAR].plots.length, 1);
+});
+
+test('12. cropsApi: preserves crop.code and separates history crops from model-supported crops', async () => {
+  setStoredToken('test_jwt_token');
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      { id: 1, name: 'Пшениця озима', code: 'wheat_winter' },
+      { id: 7, name: 'Жито', code: 'rye' },
+      { id: 20, name: 'Люцерна', code: null },
+    ],
+  });
+
+  const allCrops = await listCrops({ forceRefresh: true });
+  assert.equal(allCrops.length, 3);
+  assert.equal(allCrops[0].code, 'wheat_winter');
+  assert.equal(allCrops[2].code, null);
+
+  const modelCrops = filterModelSupportedCrops(allCrops);
+  assert.deepEqual(
+    modelCrops.map((c) => c.code),
+    ['wheat_winter']
+  );
+});
+
+test('13. submitAnalysisRequest: analyzes all plots individually and handles partial plot errors', async () => {
+  setStoredToken('test_jwt_token');
+  const calledPlots = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    if (url.startsWith('/api/v1/crops/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 2, name: 'Кукурудза', code: 'maize_grain' }],
+      };
+    }
+    if (url === '/api/v1/plots/801/recommendations' && options.method === 'POST') {
+      calledPlots.push(801);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          plot_id: 801,
+          field_id: 50,
+          recommendation_id: 'rec-801',
+          status: 'ok',
+          results: [{ rank: 1, crop_id: 'maize_grain', name_uk: 'Кукурудза' }],
+        }),
+      };
+    }
+    if (url === '/api/v1/plots/802/recommendations' && options.method === 'POST') {
+      calledPlots.push(802);
+      return {
+        ok: false,
+        status: 502,
+        json: async () => ({ detail: 'ML-сервіс повернув помилку' }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ detail: 'Not found' }) };
+  };
+
+  const multiPlotField = {
+    id: 50,
+    boundary: SAMPLE_PATH,
+    areaHa: 30,
+    seasons: {
+      [CURRENT_YEAR]: {
+        year: CURRENT_YEAR,
+        plots: [
+          { id: 801, label: 'A', path: SAMPLE_PATH, areaHa: 15, cropId: 2, historyId: 11 },
+          { id: 802, label: 'B', path: SAMPLE_PATH, areaHa: 15, cropId: null, historyId: null },
+        ],
+      },
+    },
+  };
+
+  const result = await submitAnalysisRequest({
+    field: multiPlotField,
+    season: multiPlotField.seasons[CURRENT_YEAR],
+    plots: multiPlotField.seasons[CURRENT_YEAR].plots,
+    candidateCropIds: [2],
+  });
+
+  assert.deepEqual(calledPlots, [801, 802]);
+  assert.equal(result.plotResults.length, 2);
+  assert.equal(result.plotResults[0].status, 'ok');
+  assert.equal(result.failedPlots.length, 1);
+  assert.equal(result.failedPlots[0].plotId, 802);
 });

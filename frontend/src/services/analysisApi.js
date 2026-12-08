@@ -1,9 +1,15 @@
+import { apiRequest, getStoredToken } from '../components/AuthModal/authApi.js';
 import { makePlot } from '../pages/NewAnalysis/lib/plots.js';
+import { filterModelSupportedCrops, listCrops } from './cropsApi.js';
 import { getFieldPlotsHistory, savePlotCropHistory } from './historyApi.js';
 import { savePlotsLayoutBatch } from './plotsApi.js';
 
 const STORAGE_KEY = 'sivay.analysis.v1';
+const RESULTS_STORAGE_KEY = 'sivay.analysis.results.v1';
 const CURRENT_YEAR = new Date().getFullYear();
+const VALID_SEASON_PERIODS = ['winter', 'spring', 'summer'];
+const VALID_INPUT_LEVELS = ['high', 'low'];
+const VALID_IRRIGATION_TYPES = ['none', 'irrigated'];
 
 const emptyDb = () => ({ fields: [], requests: [], cropProposals: [] });
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -329,7 +335,33 @@ export async function listCropProposals() {
   return clone(read().cropProposals);
 }
 
-export function prepareAnalysisPayload({ field, fieldId, season, plots, candidateCropIds }) {
+export function buildExcludedCropCodes(candidateCropIds = [], availableCrops = []) {
+  const modelCrops = filterModelSupportedCrops(availableCrops);
+  if (modelCrops.length === 0) return [];
+  const selectedSet = new Set(candidateCropIds.map((id) => String(id)));
+  return Array.from(
+    new Set(
+      modelCrops
+        .filter((c) => !selectedSet.has(String(c.id)))
+        .map((c) => c.code)
+        .filter(Boolean)
+    )
+  );
+}
+
+export function prepareAnalysisPayload({
+  field,
+  fieldId,
+  season,
+  plots,
+  candidateCropIds,
+  availableCrops = [],
+  targetHarvestYear = CURRENT_YEAR + 1,
+  seasonPeriods = VALID_SEASON_PERIODS,
+  management = {},
+  targetPlotIds = null,
+  maxResults = 5,
+}) {
   const resolvedFieldId = field?.id ?? fieldId;
   if (resolvedFieldId == null || resolvedFieldId === '') {
     throw fail('INVALID_FIELD', 'Не обрано поле для аналізу.');
@@ -344,6 +376,26 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
   if (!Number.isInteger(previousSeasonYear) || previousSeasonYear < 1900 || previousSeasonYear > CURRENT_YEAR) {
     throw fail('INVALID_SEASON', 'Некоректний рік попереднього сезону.');
   }
+
+  const resolvedHarvestYear = Number(targetHarvestYear);
+  if (!Number.isInteger(resolvedHarvestYear) || resolvedHarvestYear < 1900 || resolvedHarvestYear > 2100) {
+    throw fail('INVALID_HARVEST_YEAR', 'Некоректний цільовий рік урожаю.');
+  }
+
+  const normalizedPeriods = Array.from(
+    new Set(
+      (Array.isArray(seasonPeriods) ? seasonPeriods : VALID_SEASON_PERIODS).filter((p) =>
+        VALID_SEASON_PERIODS.includes(p)
+      )
+    )
+  );
+  if (normalizedPeriods.length === 0) {
+    throw fail('INVALID_SEASON_PERIODS', 'Оберіть хоча б один період посіву (озимі, ярі або літні).');
+  }
+
+  const inputLevel = VALID_INPUT_LEVELS.includes(management?.inputLevel) ? management.inputLevel : 'high';
+  const irrigation = VALID_IRRIGATION_TYPES.includes(management?.irrigation) ? management.irrigation : 'none';
+  const clampedMaxResults = Math.min(5, Math.max(1, Number(maxResults) || 5));
 
   const sourcePlots = Array.isArray(plots) ? plots : Array.isArray(season?.plots) ? season.plots : [];
   if (sourcePlots.length === 0) {
@@ -361,6 +413,15 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
       cropId: p.cropId != null ? Number(p.cropId) || p.cropId : null,
     };
   });
+
+  const targetPlots =
+    Array.isArray(targetPlotIds) && targetPlotIds.length > 0
+      ? normalizedPlots.filter((p) => targetPlotIds.some((id) => String(id) === String(p.id)))
+      : normalizedPlots;
+
+  if (targetPlots.length === 0) {
+    throw fail('NO_TARGET_PLOTS', 'Оберіть хоча б одну ділянку для аналізу.');
+  }
 
   if (!Array.isArray(candidateCropIds) || candidateCropIds.length === 0) {
     throw fail('NO_CANDIDATE_CROPS', 'Оберіть хоча б одну культуру для аналізу.');
@@ -403,25 +464,201 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
     });
   }
 
+  const excludedCropCodes = buildExcludedCropCodes(normalizedCropIds, availableCrops);
+  const targetSeason = {
+    harvest_year: resolvedHarvestYear,
+    include: normalizedPeriods,
+  };
+  const normalizedManagement = {
+    input_level: inputLevel,
+    irrigation,
+  };
+
+  // economics не передаємо, доки не виправлено economics.market_prices на бекенді
+  const recommendationRequest = {
+    as_of_date: new Date().toISOString().slice(0, 10),
+    target_season: targetSeason,
+    management: normalizedManagement,
+    constraints: {
+      excluded_crops: excludedCropCodes,
+    },
+    options: {
+      max_results: clampedMaxResults,
+      language: 'uk',
+    },
+  };
+
   return {
     fieldId: isDemo ? resolvedFieldId : Number(resolvedFieldId),
     isDemo,
     previousSeasonYear,
-    targetHarvestYear: CURRENT_YEAR + 1,
+    targetHarvestYear: resolvedHarvestYear,
+    targetSeason,
+    management: normalizedManagement,
     plots: normalizedPlots,
+    targetPlots,
     cropHistory,
     candidateCropIds: normalizedCropIds,
+    excludedCropCodes,
+    recommendationRequest,
   };
 }
 
+export async function requestPlotRecommendations(plotId, recommendationRequest) {
+  if (!isPositiveInt(plotId)) {
+    throw fail('INVALID_PLOT', 'ID ділянки має бути коректним числовим ідентифікатором.');
+  }
+  const token = getStoredToken();
+  if (!token) {
+    throw fail('UNAUTHORIZED', 'Потрібна авторизація для запуску аналізу.');
+  }
+
+  const response = await apiRequest(`/api/v1/plots/${Number(plotId)}/recommendations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(recommendationRequest),
+  });
+
+  if (!response.ok) {
+    throw fail(
+      'RECOMMENDATIONS_FAILED',
+      response.message || `Не вдалося отримати рекомендації для ділянки #${plotId}.`
+    );
+  }
+
+  return response.data;
+}
+
+export function saveAnalysisResultsToSession(result, context = {}) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    const envelope = {
+      result,
+      context,
+      savedAt: new Date().toISOString(),
+    };
+    const serialized = JSON.stringify(envelope);
+    sessionStorage.setItem(RESULTS_STORAGE_KEY, serialized);
+    if (result?.id) {
+      sessionStorage.setItem(`${RESULTS_STORAGE_KEY}.${result.id}`, serialized);
+    }
+  } catch {
+    // Ігноруємо помилки квоти sessionStorage
+  }
+}
+
+export function getLatestAnalysisResult(analysisId = null) {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const key = analysisId ? `${RESULTS_STORAGE_KEY}.${analysisId}` : RESULTS_STORAGE_KEY;
+    const raw = sessionStorage.getItem(key) || (analysisId ? sessionStorage.getItem(RESULTS_STORAGE_KEY) : null);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function submitAnalysisRequest(input) {
-  const payload = prepareAnalysisPayload(input);
-  return {
-    id: null,
-    status: 'not_implemented_on_backend',
+  let availableCrops = Array.isArray(input?.availableCrops) ? input.availableCrops : [];
+  if (availableCrops.length === 0 && !input?.field?.isDemo) {
+    availableCrops = await listCrops().catch(() => []);
+  }
+
+  const payload = prepareAnalysisPayload({ ...input, availableCrops });
+
+  if (payload.isDemo) {
+    const demoResult = {
+      id: uid('demo_rec'),
+      recommendation_id: null,
+      status: 'demo',
+      isDemo: true,
+      readyForSubmission: true,
+      payload,
+      response: null,
+      plotResults: payload.targetPlots.map((p) => ({
+        plotId: p.id,
+        plotLabel: p.label,
+        areaHa: p.areaHa,
+        status: 'demo',
+        response: null,
+        error: null,
+      })),
+      failedPlots: [],
+      message:
+        'Демо-режим: дані поля, ділянок, історії посівів та параметрів сезону підготовлено локально без запиту до сервера.',
+    };
+    saveAnalysisResultsToSession(demoResult, {
+      field: input?.field || null,
+      season: input?.season || null,
+      plots: payload.targetPlots,
+      targetSeason: payload.targetSeason,
+      management: payload.management,
+      candidateCropIds: payload.candidateCropIds,
+    });
+    return demoResult;
+  }
+
+  const settled = await Promise.allSettled(
+    payload.targetPlots.map((plot) =>
+      requestPlotRecommendations(plot.id, payload.recommendationRequest)
+    )
+  );
+
+  const plotResults = payload.targetPlots.map((plot, index) => {
+    const outcome = settled[index];
+    if (outcome.status === 'fulfilled') {
+      const data = outcome.value || {};
+      return {
+        plotId: plot.id,
+        plotLabel: plot.label,
+        areaHa: plot.areaHa,
+        status: data.status || 'ok',
+        response: data,
+        error: data.status === 'error' ? data.message || 'ML-сервіс повернув помилку.' : null,
+      };
+    }
+    return {
+      plotId: plot.id,
+      plotLabel: plot.label,
+      areaHa: plot.areaHa,
+      status: 'error',
+      response: null,
+      error: outcome.reason?.message || `Не вдалося виконати аналіз для ділянки ${plot.label}.`,
+    };
+  });
+
+  const successful = plotResults.filter((r) => r.response && r.status !== 'error');
+  const failedPlots = plotResults.filter((r) => r.error || !r.response);
+
+  if (successful.length === 0 && plotResults.every((r) => !r.response)) {
+    throw fail(
+      'RECOMMENDATIONS_FAILED',
+      failedPlots[0]?.error || 'Не вдалося отримати рекомендації від сервера.'
+    );
+  }
+
+  const primary = successful[0]?.response || plotResults.find((r) => r.response)?.response || null;
+  const result = {
+    id: primary?.recommendation_id ?? null,
+    recommendation_id: primary?.recommendation_id ?? null,
+    status: primary?.status ?? 'error',
+    isDemo: false,
     readyForSubmission: true,
     payload,
-    message:
-      'Дані поля, ділянок, історії посівів та культур перевірено і підготовлено. Серверний endpoint запуску аналізу ще не реалізовано.',
+    response: primary,
+    plotResults,
+    failedPlots,
+    message: primary?.message || null,
   };
+
+  saveAnalysisResultsToSession(result, {
+    field: input?.field || null,
+    season: input?.season || null,
+    plots: payload.targetPlots,
+    targetSeason: payload.targetSeason,
+    management: payload.management,
+    candidateCropIds: payload.candidateCropIds,
+  });
+
+  return result;
 }
