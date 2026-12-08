@@ -403,3 +403,41 @@ test('13. saveCropRecord: does not hide error when saving to backend fails', asy
     /Internal Server Error/
   );
 });
+
+test('14. getFieldWithPlots: does not create extra plots during read and separates plots by year', async () => {
+  setStoredToken('test_jwt_token');
+  const postCalls = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    if (options.method === 'POST') {
+      postCalls.push(url);
+    }
+    if (url === '/api/v1/fields/88') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 88,
+          name: 'Поле 88',
+          region: 'Львівщина',
+          total_area: 25,
+          geom: pathToGeoJSON(SAMPLE_PATH),
+        }),
+      };
+    }
+    if (url === '/api/v1/fields/88/plots/') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [],
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const emptyField = await getFieldWithPlots(88);
+  assert.equal(postCalls.length, 0);
+  const curYear = new Date().getFullYear();
+  assert.equal(emptyField.seasons[curYear].plots.length, 1);
+  assert.equal(emptyField.seasons[curYear].plots[0].id, null);
+});

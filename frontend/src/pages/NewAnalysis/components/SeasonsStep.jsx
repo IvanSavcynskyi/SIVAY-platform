@@ -95,7 +95,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     () => withColors(editing ? editPlots : seasonPlots),
     [editing, editPlots, seasonPlots]
   );
-  const cropPlot = plots.find((p) => p.id === cropPlotId);
+  const cropPlot = plots.find((p) => String(p.id) === String(cropPlotId));
 
   const setEdit = (next) => {
     editPlotsRef.current = next;
@@ -309,7 +309,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
               </div>
               <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
                 {plots.map((p) => (
-                  <li key={p.id} className="flex min-h-[56px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
+                  <li key={p.id ?? p.label} className="flex min-h-[56px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
                     <PlotBadge label={p.label} />
                     <div className="min-w-0 flex-1">
                       <div className={`truncate text-[15px] font-semibold ${p.cropId ? 'text-brand-text' : 'text-muted'}`}>{cropNameOf(p.cropId) ?? 'Культуру не вказано'}</div>
@@ -352,8 +352,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                 ))}
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" onClick={() => setMode('view')}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={saveCrop}>Зберегти</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
+                <Button size="sm" disabled={busy} onClick={saveCrop}>{busy ? 'Зберігаємо…' : 'Зберегти'}</Button>
               </div>
               {otherYears.length > 0 && (
                 <div className="flex flex-col gap-2">
@@ -381,7 +381,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
               </div>
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {plots.map((p) => (
-                  <li key={p.id} className="flex min-h-[52px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
+                  <li key={p.id ?? p.label} className="flex min-h-[52px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
                     <PlotBadge label={p.label} />
                     <div className="min-w-0 flex-1">
                       <div className={`truncate text-[15px] font-semibold ${p.cropId ? 'text-brand-text' : 'text-muted'}`}>{cropNameOf(p.cropId) ?? 'Культуру не вказано'}</div>
@@ -413,8 +413,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                 + Додати ділянку
               </button>
               <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" onClick={() => { setMode('view'); setNotice(null); }}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={confirmEdit}>Підтвердити</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setMode('view'); setNotice(null); }}>Скасувати</Button>
+                <Button size="sm" disabled={busy} onClick={confirmEdit}>{busy ? 'Зберігаємо…' : 'Підтвердити'}</Button>
               </div>
             </>
           )}
@@ -438,8 +438,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                 </label>
               ))}
               <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" onClick={() => setMode('view')}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={handleNewSeason}>Створити сезон</Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
+                <Button size="sm" disabled={busy} onClick={handleNewSeason}>{busy ? 'Створюємо…' : 'Створити сезон'}</Button>
               </div>
             </>
           )}

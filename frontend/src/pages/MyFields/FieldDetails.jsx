@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Button from '../../components/Button/Button';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import GoogleMapView from '../../components/GoogleMap/GoogleMapView';
-import { FieldBoundaryLayer } from '../../components/GoogleMap/MapLayers';
+import { FieldBoundaryLayer, PlotsLayer } from '../../components/GoogleMap/MapLayers';
 import { IconPin } from '../../components/AnalysisIcons/AnalysisIcons';
 import { useAuthModal } from '../../components/AuthModal/useAuthModal';
 import { useNotice } from '../../components/Notice/useNotice';
@@ -12,9 +12,10 @@ import { getCropName, listCrops } from '../../services/cropsApi';
 import { deleteField, getFieldWithPlots } from '../../services/fieldsApi';
 import { formatHa } from '../../utils/format';
 import { pathBounds } from '../../utils/geo';
-import { InfoNote } from '../NewAnalysis/components/ui';
+import { withColors } from '../NewAnalysis/lib/plots';
+import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import DeleteFieldModal from './components/DeleteFieldModal';
-import { buildNewAnalysisUrl } from './lib/fieldsHelpers';
+import { buildNewAnalysisUrl, getSeasonEntries, getSelectedSeason } from './lib/fieldsHelpers';
 
 export default function FieldDetails({ fieldId }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -23,6 +24,7 @@ export default function FieldDetails({ fieldId }) {
 
   const [field, setField] = useState(null);
   const [crops, setCrops] = useState([]);
+  const [selectedYear, setSelectedYear] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
@@ -73,12 +75,16 @@ export default function FieldDetails({ fieldId }) {
     return bounds ? { bounds } : null;
   }, [hasGeometry, field]);
 
-  const seasonEntries = useMemo(() => {
-    if (!field?.seasons || typeof field.seasons !== 'object') return [];
-    return Object.values(field.seasons).sort((a, b) => Number(b.year) - Number(a.year));
-  }, [field]);
-
-  const currentPlots = seasonEntries[0]?.plots || [];
+  const seasonEntries = useMemo(() => getSeasonEntries(field), [field]);
+  const selectedSeason = useMemo(
+    () => getSelectedSeason(seasonEntries, selectedYear),
+    [seasonEntries, selectedYear]
+  );
+  const currentPlots = useMemo(
+    () => (Array.isArray(selectedSeason?.plots) ? selectedSeason.plots.filter(Boolean) : []),
+    [selectedSeason]
+  );
+  const coloredPlots = useMemo(() => withColors(currentPlots), [currentPlots]);
 
   const handleConfirmDelete = async () => {
     if (!field) return;
@@ -183,7 +189,24 @@ export default function FieldDetails({ fieldId }) {
           className="flex flex-col gap-3 rounded-3xl border border-border-soft bg-white p-4 shadow-[0_8px_10px_rgba(13,45,32,0.06)] md:p-5"
           aria-label="Карта поля"
         >
-          <h2 className="m-0 text-[18px] font-bold text-brand-text">Межі поля на карті</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0 text-[18px] font-bold text-brand-text">
+              Межі поля на карті{selectedSeason ? ` · ${selectedSeason.year}` : ''}
+            </h2>
+            {seasonEntries.length > 1 && (
+              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Сезон на карті">
+                {seasonEntries.map((s) => (
+                  <Chip
+                    key={s.year}
+                    active={Number(s.year) === Number(selectedSeason?.year)}
+                    onClick={() => setSelectedYear(Number(s.year))}
+                  >
+                    {s.year}
+                  </Chip>
+                ))}
+              </div>
+            )}
+          </div>
           {hasGeometry ? (
             <ErrorBoundary title="Помилка карти" message="Не вдалося відобразити карту поля.">
               <GoogleMapView
@@ -192,6 +215,9 @@ export default function FieldDetails({ fieldId }) {
                 ariaLabel={`Карта поля ${field.name}`}
               >
                 <FieldBoundaryLayer path={field.boundary} editable={false} showVertices={false} />
+                {coloredPlots.length > 0 && (
+                  <PlotsLayer plots={coloredPlots} interactive={false} editable={false} />
+                )}
               </GoogleMapView>
             </ErrorBoundary>
           ) : (
@@ -208,7 +234,7 @@ export default function FieldDetails({ fieldId }) {
         >
           <div className="flex items-center justify-between gap-2">
             <h2 id="plots-heading" className="m-0 text-[18px] font-bold text-brand-text">
-              Ділянки поля
+              Ділянки поля{selectedSeason ? ` · ${selectedSeason.year}` : ''}
             </h2>
             <span className="rounded-full bg-brand-tint px-2.5 py-0.5 text-[12px] font-semibold text-brand-dark">
               {currentPlots.length}
@@ -219,19 +245,27 @@ export default function FieldDetails({ fieldId }) {
             <p className="m-0 text-[14px] text-muted">Ділянок не знайдено.</p>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {currentPlots.map((plot) => (
-                <li
-                  key={plot.id ?? plot.label}
-                  className="flex items-center justify-between rounded-2xl bg-surface-panel px-4 py-3"
-                >
-                  <span className="text-[15px] font-bold text-brand-text">
-                    Ділянка {plot.label}
-                  </span>
-                  <span className="text-[14px] font-semibold text-brand-dark">
-                    {formatHa(plot.areaHa)}
-                  </span>
-                </li>
-              ))}
+              {currentPlots.map((plot) => {
+                const cropLabel = plot.cropId ? getCropName(plot.cropId, crops) : null;
+                return (
+                  <li
+                    key={plot.id ?? plot.label}
+                    className="flex items-center justify-between gap-2 rounded-2xl bg-surface-panel px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-[15px] font-bold text-brand-text">
+                        Ділянка {plot.label}
+                      </span>
+                      <span className={`block text-[12.5px] ${cropLabel ? 'font-semibold text-brand-dark' : 'text-muted'}`}>
+                        {cropLabel || 'Культуру не вказано'}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[14px] font-semibold text-brand-dark">
+                      {formatHa(plot.areaHa)}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -245,17 +279,32 @@ export default function FieldDetails({ fieldId }) {
           Історія посівів за роками
         </h2>
 
-        {seasonEntries.length === 0 ||
-        seasonEntries.every((s) => s.plots.every((p) => !p.cropId)) ? (
+        {seasonEntries.length === 0 ? (
           <InfoNote tone="info">
             Історію посівів для цього поля ще не додано. Ви можете вказати попередні культури під час запуску нового аналізу.
           </InfoNote>
         ) : (
           <div className="flex flex-col gap-3">
             {seasonEntries.map((season) => (
-              <div key={season.year} className="rounded-2xl border border-border-soft p-4">
-                <div className="mb-2.5 text-[16px] font-bold text-brand-text">
-                  Сезон {season.year}
+              <div
+                key={season.year}
+                className={`rounded-2xl border p-4 ${
+                  Number(season.year) === Number(selectedSeason?.year)
+                    ? 'border-brand bg-brand-tint/20'
+                    : 'border-border-soft'
+                }`}
+              >
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[16px] font-bold text-brand-text">
+                    Сезон {season.year}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedYear(Number(season.year))}
+                    className="cursor-pointer bg-transparent text-[13px] font-bold text-brand-dark hover:underline"
+                  >
+                    {Number(season.year) === Number(selectedSeason?.year) ? 'На карті' : 'Показати на карті'}
+                  </button>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {season.plots.map((plot) => {
