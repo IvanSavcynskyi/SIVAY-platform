@@ -9,11 +9,13 @@ import {
   createPlot,
   deletePlot,
   listPlots,
+  savePlotsLayoutBatch,
   updatePlot,
 } from '../src/services/plotsApi.js';
 import {
   deletePlotCropHistory,
   hydrateFieldSeasons,
+  savePlotCropHistory,
   updatePlotCropHistory,
 } from '../src/services/historyApi.js';
 import {
@@ -21,6 +23,7 @@ import {
   listCrops,
 } from '../src/services/cropsApi.js';
 import {
+  createField as createDemoField,
   createSeason,
   prepareAnalysisPayload,
   saveCropRecord,
@@ -180,21 +183,19 @@ test('3. historyApi: updatePlotCropHistory, deletePlotCropHistory and hydrateFie
   assert.equal(seasons[CURRENT_YEAR].plots[0].historyId, null);
 });
 
-test('4. saveCropRecord: saves and resets crop history on server without storing server field in localStorage', async () => {
+test('4. saveCropRecord: saves and resets crop history via crop_id: null without storing server field in localStorage', async () => {
   setStoredToken('test_jwt_token');
   const requests = [];
 
   globalThis.fetch = async (url, options = {}) => {
-    requests.push({ url, method: options.method || 'GET' });
+    const body = options.body ? JSON.parse(options.body) : null;
+    requests.push({ url, method: options.method || 'GET', body });
     if (url === '/api/v1/plots/701/history/' && options.method === 'POST') {
       return {
         ok: true,
         status: 201,
-        json: async () => ({ id: 888, plot_id: 701, crop_id: 2, year: CURRENT_YEAR }),
+        json: async () => ({ id: 888, plot_id: 701, crop_id: body?.crop_id ?? null, year: CURRENT_YEAR }),
       };
-    }
-    if (url === '/api/v1/plots/701/history/888' && options.method === 'DELETE') {
-      return { ok: true, status: 204, json: async () => ({}) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
   };
@@ -207,7 +208,7 @@ test('4. saveCropRecord: saves and resets crop history on server without storing
     seasons: {
       [CURRENT_YEAR]: {
         year: CURRENT_YEAR,
-        plots: [{ id: 701, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: null, historyId: null }],
+        plots: [{ id: 701, year: CURRENT_YEAR, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: null, historyId: null }],
       },
     },
   };
@@ -219,35 +220,40 @@ test('4. saveCropRecord: saves and resets crop history on server without storing
 
   const afterReset = await saveCropRecord(afterSave, CURRENT_YEAR, 701, null);
   assert.equal(afterReset.seasons[CURRENT_YEAR].plots[0].cropId, null);
-  assert.equal(afterReset.seasons[CURRENT_YEAR].plots[0].historyId, null);
+  assert.equal(afterReset.seasons[CURRENT_YEAR].plots[0].historyId, 888);
   assert.deepEqual(requests, [
-    { url: '/api/v1/plots/701/history/', method: 'POST' },
-    { url: '/api/v1/plots/701/history/888', method: 'DELETE' },
+    { url: '/api/v1/plots/701/history/', method: 'POST', body: { crop_id: 2, year: CURRENT_YEAR } },
+    { url: '/api/v1/plots/701/history/', method: 'POST', body: { crop_id: null, year: CURRENT_YEAR } },
   ]);
 });
 
-test('5. saveSeasonLayout: syncs current season plots safely and blocks unsafe history/historical edits', async () => {
+test('5. saveSeasonLayout: uses atomic PUT /plots/batch for any year, updates server IDs and historyId', async () => {
   setStoredToken('test_jwt_token');
   const calls = [];
 
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, method: options.method || 'GET' });
-    if (url === '/api/v1/fields/42/plots/701' && options.method === 'PUT') {
+    const body = options.body ? JSON.parse(options.body) : null;
+    calls.push({ url, method: options.method || 'GET', body });
+
+    if (url === '/api/v1/fields/42/plots/batch' && options.method === 'PUT') {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ id: 701, field_id: 42, label: 'A', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) }),
+        json: async () => [
+          { id: 901, field_id: 42, year: body.year, label: 'A', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) },
+          { id: 902, field_id: 42, year: body.year, label: 'B', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) },
+        ],
       };
     }
-    if (url === '/api/v1/fields/42/plots/' && options.method === 'POST') {
+    if (url === '/api/v1/plots/901/history/' && (!options.method || options.method === 'GET')) {
       return {
         ok: true,
-        status: 201,
-        json: async () => ({ id: 703, field_id: 42, label: 'C', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) }),
+        status: 200,
+        json: async () => [{ id: 5001, plot_id: 901, crop_id: 3, year: CURRENT_YEAR - 1 }],
       };
     }
-    if (url === '/api/v1/fields/42/plots/702' && options.method === 'DELETE') {
-      return { ok: true, status: 204, json: async () => ({}) };
+    if (url === '/api/v1/plots/902/history/' && (!options.method || options.method === 'GET')) {
+      return { ok: true, status: 200, json: async () => [] };
     }
     return { ok: false, status: 500, json: async () => ({ detail: 'Unexpected call' }) };
   };
@@ -260,98 +266,51 @@ test('5. saveSeasonLayout: syncs current season plots safely and blocks unsafe h
       [CURRENT_YEAR]: {
         year: CURRENT_YEAR,
         plots: [
-          { id: 701, label: 'A', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-          { id: 702, label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-          { id: 704, label: 'D', path: SAMPLE_PATH, areaHa: 5, cropId: null },
+          { id: 701, year: CURRENT_YEAR, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: 1, historyId: 10 },
         ],
       },
       [CURRENT_YEAR - 1]: {
         year: CURRENT_YEAR - 1,
         plots: [
-          // Plot 704 has history in previous year -> cannot be edited/deleted/merged safely
-          { id: 704, label: 'D', path: SAMPLE_PATH, areaHa: 5, cropId: 1, historyId: 11 },
+          { id: 704, year: CURRENT_YEAR - 1, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: 3, historyId: 11 },
         ],
       },
     },
   };
 
-  // 1) Keeping 704 unchanged while updating 701, creating 703, and deleting 702 succeeds (PUT/POST before DELETE)
-  const nextCurrentPlots = [
-    { id: 701, label: 'A', path: [...SAMPLE_PATH].reverse(), areaHa: 10, cropId: null },
-    { id: 704, label: 'D', path: SAMPLE_PATH, areaHa: 5, cropId: null },
-    { id: 'plot_temp_new', label: 'C', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-  ];
-
-  const updated = await saveSeasonLayout(serverField, CURRENT_YEAR, nextCurrentPlots);
-  assert.equal(updated.seasons[CURRENT_YEAR].plots.length, 3);
-  assert.equal(updated.seasons[CURRENT_YEAR].plots[2].id, 703);
-
-  assert.deepEqual(calls, [
-    { url: '/api/v1/fields/42/plots/701', method: 'PUT' },
-    { url: '/api/v1/fields/42/plots/', method: 'POST' },
-    { url: '/api/v1/fields/42/plots/702', method: 'DELETE' },
+  // Editing historical year layout via atomic batch works independently and preserves crop_id
+  const updated = await saveSeasonLayout(serverField, CURRENT_YEAR - 1, [
+    { id: 704, label: 'A', path: [...SAMPLE_PATH].reverse(), areaHa: 10, cropId: 3, historyId: 11 },
+    { id: 'plot_temp_new', label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: null },
   ]);
 
-  // 2) Attempting to edit geometry of plot 704 (which has history in previous year) is blocked with zero API calls
-  calls.length = 0;
-  await assert.rejects(
-    () =>
-      saveSeasonLayout(updated, CURRENT_YEAR, [
-        { id: 701, label: 'A', path: [...SAMPLE_PATH].reverse(), areaHa: 10, cropId: null },
-        { id: 704, label: 'D', path: [...SAMPLE_PATH].reverse(), areaHa: 5, cropId: null },
-        { id: 703, label: 'C', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-      ]),
-    /історію посівів за інший сезон/
-  );
-  assert.equal(calls.length, 0);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots.length, 2);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots[0].id, 901);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots[0].cropId, 3);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots[0].historyId, 5001);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots[1].id, 902);
+  assert.equal(updated.seasons[CURRENT_YEAR - 1].plots[1].cropId, null);
+  // Current year remains completely untouched
+  assert.equal(updated.seasons[CURRENT_YEAR].plots[0].id, 701);
 
-  // 3) Attempting to delete/merge plot 704 (which has history in previous year) is blocked with zero API calls
-  await assert.rejects(
-    () =>
-      saveSeasonLayout(updated, CURRENT_YEAR, [
-        { id: 701, label: 'A', path: [...SAMPLE_PATH].reverse(), areaHa: 10, cropId: null },
-        { id: 703, label: 'C', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-      ]),
-    /пов’язана з історією посівів/
-  );
-  assert.equal(calls.length, 0);
-
-  // 4) Historical season layout edits on server field are blocked with zero API calls
-  await assert.rejects(
-    () =>
-      saveSeasonLayout(updated, CURRENT_YEAR - 1, [
-        { id: 704, label: 'D', path: SAMPLE_PATH, areaHa: 5, cropId: 1, historyId: 11 },
-      ]),
-    /окремої розбивки для попередніх сезонів/
-  );
-  assert.equal(calls.length, 0);
+  assert.equal(calls[0].url, '/api/v1/fields/42/plots/batch');
+  assert.equal(calls[0].method, 'PUT');
+  assert.equal(calls[0].body.year, CURRENT_YEAR - 1);
+  assert.equal(calls[0].body.plots.length, 2);
+  assert.equal(calls[0].body.plots[0].crop_id, 3);
+  assert.equal(calls[0].body.plots[1].crop_id, null);
 });
 
-test('5b. saveSeasonLayout: rolls back partial PUT/POST mutations when a subsequent request fails', async () => {
+test('5b. saveSeasonLayout: propagates batch validation/server errors without mutating field state', async () => {
   setStoredToken('test_jwt_token');
-  const calls = [];
 
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, method: options.method || 'GET' });
-    if (url === '/api/v1/fields/42/plots/701' && options.method === 'PUT') {
+    if (url === '/api/v1/fields/42/plots/batch' && options.method === 'PUT') {
       return {
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 701, field_id: 42, label: 'A', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) }),
+        ok: false,
+        status: 400,
+        json: async () => ({ detail: 'Ділянки у розбивці перетинаються між собою' }),
       };
-    }
-    if (url === '/api/v1/fields/42/plots/' && options.method === 'POST') {
-      return {
-        ok: true,
-        status: 201,
-        json: async () => ({ id: 703, field_id: 42, label: 'B', total_area: 10, geom: pathToGeoJSON(SAMPLE_PATH) }),
-      };
-    }
-    if (url === '/api/v1/fields/42/plots/702' && options.method === 'DELETE') {
-      return { ok: false, status: 500, json: async () => ({ detail: 'Delete failed' }) };
-    }
-    if (url === '/api/v1/fields/42/plots/703' && options.method === 'DELETE') {
-      return { ok: true, status: 204, json: async () => ({}) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
   };
@@ -364,8 +323,7 @@ test('5b. saveSeasonLayout: rolls back partial PUT/POST mutations when a subsequ
       [CURRENT_YEAR]: {
         year: CURRENT_YEAR,
         plots: [
-          { id: 701, label: 'A', path: SAMPLE_PATH, areaHa: 10, cropId: null },
-          { id: 702, label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: null },
+          { id: 701, year: CURRENT_YEAR, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: null },
         ],
       },
     },
@@ -374,23 +332,41 @@ test('5b. saveSeasonLayout: rolls back partial PUT/POST mutations when a subsequ
   await assert.rejects(
     () =>
       saveSeasonLayout(serverField, CURRENT_YEAR, [
-        { id: 701, label: 'A', path: [...SAMPLE_PATH].reverse(), areaHa: 10, cropId: null },
+        { id: 701, label: 'A', path: SAMPLE_PATH, areaHa: 10, cropId: null },
         { id: 'plot_new', label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: null },
       ]),
-    /Delete failed.*Зміни цього кроку скасовано/
+    /перетинаються між собою/
   );
-
-  // Verify rollback deleted newly created 703 and restored 701
-  assert.deepEqual(calls, [
-    { url: '/api/v1/fields/42/plots/701', method: 'PUT' },
-    { url: '/api/v1/fields/42/plots/', method: 'POST' },
-    { url: '/api/v1/fields/42/plots/702', method: 'DELETE' },
-    { url: '/api/v1/fields/42/plots/703', method: 'DELETE' },
-    { url: '/api/v1/fields/42/plots/701', method: 'PUT' },
-  ]);
+  // Original field object must not be mutated
+  assert.equal(serverField.seasons[CURRENT_YEAR].plots.length, 1);
+  assert.equal(serverField.seasons[CURRENT_YEAR].plots[0].id, 701);
 });
 
-test('5c. createSeason: blocks local-only single mode on server field', async () => {
+test('5c. createSeason: persists empty season (single & copy) on server via batch endpoint', async () => {
+  setStoredToken('test_jwt_token');
+  const batchPayloads = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/v1/fields/42/plots/batch' && options.method === 'PUT') {
+      const body = JSON.parse(options.body);
+      batchPayloads.push(body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          body.plots.map((p, idx) => ({
+            id: 1000 + idx,
+            field_id: 42,
+            year: body.year,
+            label: p.label,
+            total_area: 20,
+            geom: p.geom,
+          })),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
   const serverField = {
     id: 42,
     boundary: SAMPLE_PATH,
@@ -398,18 +374,21 @@ test('5c. createSeason: blocks local-only single mode on server field', async ()
     seasons: {
       [CURRENT_YEAR]: {
         year: CURRENT_YEAR,
-        plots: [{ id: 701, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: null }],
+        plots: [{ id: 701, year: CURRENT_YEAR, label: 'A', path: SAMPLE_PATH, areaHa: 20, cropId: 2 }],
       },
     },
   };
 
-  await assert.rejects(
-    () => createSeason(serverField, { mode: 'single', year: CURRENT_YEAR - 1 }),
-    /окрему геометрію попереднього сезону/
-  );
+  const withSingle = await createSeason(serverField, { mode: 'single', year: CURRENT_YEAR - 1 });
+  assert.equal(withSingle.seasons[CURRENT_YEAR - 1].plots[0].id, 1000);
+  assert.equal(withSingle.seasons[CURRENT_YEAR - 1].plots[0].year, CURRENT_YEAR - 1);
+  assert.equal(withSingle.seasons[CURRENT_YEAR - 1].plots[0].cropId, null);
+  assert.equal(batchPayloads[0].year, CURRENT_YEAR - 1);
+  assert.equal(batchPayloads[0].plots[0].crop_id, null);
 
-  const copied = await createSeason(serverField, { mode: 'copy', year: CURRENT_YEAR - 1 });
-  assert.equal(copied.seasons[CURRENT_YEAR - 1].plots[0].id, 701);
+  const withCopy = await createSeason(withSingle, { mode: 'copy', year: CURRENT_YEAR - 2 });
+  assert.equal(withCopy.seasons[CURRENT_YEAR - 2].plots[0].id, 1000);
+  assert.equal(withCopy.seasons[CURRENT_YEAR - 2].plots[0].cropId, null);
 });
 
 test('6. cropsApi: listCrops propagates server errors when authenticated', async () => {
@@ -492,4 +471,144 @@ test('7. prepareAnalysisPayload & submitAnalysisRequest: filters unconfirmed loc
       }),
     /некоректний числовий ID/
   );
+});
+
+test('8. plotsApi: listPlots filters by year and savePlotsLayoutBatch formats payload & handles errors', async () => {
+  setStoredToken('test_jwt_token');
+  const requests = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+    if (url === '/api/v1/fields/10/plots/?year=2025' && (!options.method || options.method === 'GET')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { id: 301, field_id: 10, year: 2025, label: 'A', total_area: 12.5, geom: pathToGeoJSON(SAMPLE_PATH) },
+        ],
+      };
+    }
+    if (url === '/api/v1/fields/10/plots/batch' && options.method === 'PUT') {
+      return {
+        ok: false,
+        status: 422,
+        json: async () => ({ detail: [{ loc: ['body', 'plots'], msg: 'ensure this value has at least 1 item' }] }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ detail: 'Поле не знайдено' }) };
+  };
+
+  const plots2025 = await listPlots(10, { year: 2025 });
+  assert.equal(plots2025.length, 1);
+  assert.equal(plots2025[0].year, 2025);
+  assert.equal(requests[0].url, '/api/v1/fields/10/plots/?year=2025');
+
+  await assert.rejects(
+    () => savePlotsLayoutBatch(10, { year: 2025, plots: [{ label: 'A', path: SAMPLE_PATH, cropId: null }] }),
+    /ensure this value has at least 1 item/
+  );
+  assert.equal(requests[1].url, '/api/v1/fields/10/plots/batch');
+  assert.equal(requests[1].method, 'PUT');
+  assert.equal(requests[1].body.year, 2025);
+  assert.equal(requests[1].body.plots[0].crop_id, null);
+
+  // Network error handling
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await assert.rejects(
+    () => savePlotsLayoutBatch(10, { year: 2025, plots: [{ label: 'A', path: SAMPLE_PATH }] }),
+    /Не вдалося підключитися до сервера/
+  );
+});
+
+test('9. historyApi: hydrateFieldSeasons groups plots by plot.year without duplication and restores empty seasons', () => {
+  const path2026 = SAMPLE_PATH;
+  const path2025A = [
+    { lat: 50.0, lng: 30.0 },
+    { lat: 50.0, lng: 30.025 },
+    { lat: 50.05, lng: 30.025 },
+    { lat: 50.05, lng: 30.0 },
+  ];
+  const path2025B = [
+    { lat: 50.0, lng: 30.025 },
+    { lat: 50.0, lng: 30.05 },
+    { lat: 50.05, lng: 30.05 },
+    { lat: 50.05, lng: 30.025 },
+  ];
+
+  const plots = [
+    { id: 101, year: 2026, label: 'A', path: path2026, areaHa: 20 },
+    { id: 201, year: 2025, label: 'A', path: path2025A, areaHa: 10 },
+    { id: 202, year: 2025, label: 'B', path: path2025B, areaHa: 10 },
+    { id: 301, year: 2024, label: 'A', path: path2026, areaHa: 20 },
+  ];
+
+  const historyMap = new Map([
+    [101, [{ id: 1, plot_id: 101, crop_id: 2, year: 2026 }]],
+    [201, [{ id: 2, plot_id: 201, crop_id: 5, year: 2025 }]],
+    [202, [{ id: 3, plot_id: 202, crop_id: null, year: 2025 }]],
+    [301, []],
+  ]);
+
+  const seasons = hydrateFieldSeasons({ id: 10, boundary: path2026, areaHa: 20 }, plots, historyMap);
+
+  assert.deepEqual(Object.keys(seasons).map(Number).sort((a, b) => b - a), [2026, 2025, 2024]);
+  assert.equal(seasons[2026].plots.length, 1);
+  assert.equal(seasons[2026].plots[0].id, 101);
+  assert.equal(seasons[2026].plots[0].cropId, 2);
+
+  assert.equal(seasons[2025].plots.length, 2);
+  assert.equal(seasons[2025].plots[0].id, 201);
+  assert.equal(seasons[2025].plots[0].cropId, 5);
+  assert.equal(seasons[2025].plots[1].id, 202);
+  assert.equal(seasons[2025].plots[1].cropId, null);
+
+  // Empty season 2024 without any crop history is restored cleanly
+  assert.equal(seasons[2024].plots.length, 1);
+  assert.equal(seasons[2024].plots[0].id, 301);
+  assert.equal(seasons[2024].plots[0].cropId, null);
+});
+
+test('10. historyApi: savePlotCropHistory allows crop_id: null', async () => {
+  setStoredToken('test_jwt_token');
+  let sentBody = null;
+
+  globalThis.fetch = async (url, options = {}) => {
+    sentBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({ id: 77, plot_id: 55, crop_id: null, year: 2025 }),
+    };
+  };
+
+  const saved = await savePlotCropHistory({ plotId: 55, year: 2025, cropId: null });
+  assert.deepEqual(sentBody, { crop_id: null, year: 2025 });
+  assert.equal(saved.crop_id, null);
+});
+
+test('11. Demo mode: creates demo field, adds seasons, edits layout and saves crops in localStorage', async () => {
+  const demoField = await createDemoField({
+    name: 'Демо-поле',
+    region: 'Полтавська область',
+    boundary: SAMPLE_PATH,
+    areaHa: 20,
+    isDemo: true,
+  });
+  assert.equal(demoField.isDemo, true);
+  assert.equal(demoField.seasons[CURRENT_YEAR].plots.length, 1);
+
+  const withPrev = await createSeason(demoField, { mode: 'single', year: CURRENT_YEAR - 1 });
+  assert.equal(withPrev.seasons[CURRENT_YEAR - 1].plots.length, 1);
+
+  const withCrop = await saveCropRecord(withPrev, CURRENT_YEAR - 1, withPrev.seasons[CURRENT_YEAR - 1].plots[0].id, 4);
+  assert.equal(withCrop.seasons[CURRENT_YEAR - 1].plots[0].cropId, 4);
+
+  const withLayout = await saveSeasonLayout(withCrop, CURRENT_YEAR - 1, [
+    { id: 'demo_a', label: 'A', path: SAMPLE_PATH, areaHa: 10, cropId: 4 },
+    { id: 'demo_b', label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: null },
+  ]);
+  assert.equal(withLayout.seasons[CURRENT_YEAR - 1].plots.length, 2);
+  assert.equal(withLayout.seasons[CURRENT_YEAR].plots.length, 1);
 });

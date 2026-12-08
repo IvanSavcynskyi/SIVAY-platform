@@ -1,6 +1,6 @@
 import { makePlot } from '../pages/NewAnalysis/lib/plots.js';
-import { deletePlotCropHistory, getPlotHistory, savePlotCropHistory } from './historyApi.js';
-import { createPlot, deletePlot, updatePlot } from './plotsApi.js';
+import { getFieldPlotsHistory, savePlotCropHistory } from './historyApi.js';
+import { savePlotsLayoutBatch } from './plotsApi.js';
 
 const STORAGE_KEY = 'sivay.analysis.v1';
 const CURRENT_YEAR = new Date().getFullYear();
@@ -19,8 +19,9 @@ const isServerField = (fieldOrId) =>
       isPositiveInt(fieldOrId.id)
   );
 
-const cleanPlot = (p) => ({
+const cleanPlot = (p, year = null) => ({
   id: p.id,
+  year: p.year ?? year ?? null,
   label: p.label || 'A',
   path: Array.isArray(p.path) ? p.path : [],
   areaHa: Number.isFinite(p.areaHa) ? p.areaHa : 0,
@@ -40,7 +41,7 @@ function normalizeField(field) {
       const year = Number(y);
       if (Number.isFinite(year) && s && typeof s === 'object') {
         const rawPlots = Array.isArray(s.plots) ? s.plots : [];
-        const plots = rawPlots.filter(Boolean).map((p) => cleanPlot({ ...p, path: Array.isArray(p.path) ? p.path : boundary }));
+        const plots = rawPlots.filter(Boolean).map((p) => cleanPlot({ ...p, path: Array.isArray(p.path) ? p.path : boundary }, year));
         seasons[year] = {
           year,
           plots: plots.length > 0 ? plots : [cleanPlot(makePlot(boundary, { label: 'A' }))],
@@ -151,19 +152,6 @@ export async function createField({ name, region, boundary, areaHa, isDemo = tru
   return clone(field);
 }
 
-function plotHasHistoryInOtherSeason(field, plotId, currentYear) {
-  if (!field?.seasons || typeof field.seasons !== 'object') return false;
-  return Object.entries(field.seasons).some(([yearKey, s]) => {
-    if (Number(yearKey) === Number(currentYear)) return false;
-    return Array.isArray(s?.plots) && s.plots.some((p) => String(p?.id) === String(plotId) && p?.cropId != null);
-  });
-}
-
-function samePath(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  return a.every((pt, i) => pt?.lat === b[i]?.lat && pt?.lng === b[i]?.lng);
-}
-
 export async function saveSeasonLayout(fieldId, year, plots) {
   const numericYear = Number(year);
   if (!Array.isArray(plots) || !plots.length) {
@@ -177,116 +165,33 @@ export async function saveSeasonLayout(fieldId, year, plots) {
       throw fail('SEASON_NOT_FOUND', 'Сезон не знайдено.');
     }
 
-    if (numericYear !== CURRENT_YEAR) {
-      throw fail(
-        'HISTORICAL_LAYOUT_READONLY',
-        'Збереження окремої розбивки для попередніх сезонів наразі недоступне: сервер зберігає одну геометрію ділянок для поля.'
+    const cleanedPlots = plots.map((p) => cleanPlot(p, numericYear));
+    const savedPlots = await savePlotsLayoutBatch(field.id, {
+      year: numericYear,
+      plots: cleanedPlots,
+    });
+
+    const hasCrops = cleanedPlots.some((p) => p.cropId != null);
+    const historyMap = hasCrops ? await getFieldPlotsHistory(savedPlots) : null;
+
+    const syncedPlots = savedPlots.map((savedPlot, idx) => {
+      const requestedCropId = cleanedPlots[idx]?.cropId ?? null;
+      const plotRecords = savedPlot.id && historyMap ? historyMap.get(savedPlot.id) || [] : [];
+      const record = plotRecords.find((r) => Number(r.year) === numericYear);
+      return cleanPlot(
+        {
+          ...savedPlot,
+          year: savedPlot.year ?? numericYear,
+          cropId: record ? (record.crop_id ?? null) : requestedCropId,
+          historyId: record ? record.id : null,
+        },
+        numericYear
       );
-    }
-
-    const oldPlots = Array.isArray(season.plots) ? season.plots : [];
-    const keptNumericIds = new Set(plots.map((p) => Number(p.id)).filter((id) => isPositiveInt(id)));
-
-    // Pre-validate all changes before issuing any mutating API requests.
-    const plotsToDelete = [];
-    for (const oldPlot of oldPlots) {
-      if (isPositiveInt(oldPlot.id) && !keptNumericIds.has(Number(oldPlot.id))) {
-        if (oldPlot.cropId != null || plotHasHistoryInOtherSeason(field, oldPlot.id, numericYear)) {
-          throw fail(
-            'PLOT_HAS_HISTORY',
-            `Неможливо видалити або об’єднати ділянку ${oldPlot.label}: вона пов’язана з історією посівів. Сервер поки не підтримує окрему геометрію за роками.`
-          );
-        }
-        plotsToDelete.push(oldPlot);
-      }
-    }
-
-    for (const p of plots) {
-      const cleaned = cleanPlot(p);
-      if (isPositiveInt(cleaned.id)) {
-        const oldPlot = oldPlots.find((o) => Number(o.id) === Number(cleaned.id));
-        const changed = !oldPlot || oldPlot.label !== cleaned.label || !samePath(oldPlot.path, cleaned.path);
-        if (changed && plotHasHistoryInOtherSeason(field, cleaned.id, numericYear)) {
-          throw fail(
-            'PLOT_HAS_HISTORY',
-            `Неможливо змінити межі ділянки ${cleaned.label}: вона має історію посівів за інший сезон, а сервер поки не підтримує окрему геометрію за роками.`
-          );
-        }
-      }
-    }
-
-    // Execute non-destructive mutations (PUT/POST) before DELETE, tracking rollback state.
-    const createdIds = [];
-    const updatedBackups = [];
-    const syncedPlots = [];
-
-    try {
-      for (const p of plots) {
-        const cleaned = cleanPlot(p);
-        if (isPositiveInt(cleaned.id)) {
-          const oldPlot = oldPlots.find((o) => Number(o.id) === Number(cleaned.id));
-          if (!oldPlot || oldPlot.label !== cleaned.label || !samePath(oldPlot.path, cleaned.path)) {
-            if (oldPlot) {
-              updatedBackups.push({
-                id: Number(oldPlot.id),
-                label: oldPlot.label,
-                path: oldPlot.path,
-              });
-            }
-            const updated = await updatePlot(field.id, cleaned.id, {
-              label: cleaned.label,
-              path: cleaned.path,
-            });
-            syncedPlots.push({
-              ...updated,
-              cropId: cleaned.cropId ?? null,
-              historyId: cleaned.historyId ?? null,
-            });
-          } else {
-            syncedPlots.push(cleaned);
-          }
-        } else {
-          const created = await createPlot(field.id, {
-            label: cleaned.label,
-            path: cleaned.path,
-          });
-          createdIds.push(created.id);
-
-          let savedHistory = null;
-          if (cleaned.cropId) {
-            savedHistory = await savePlotCropHistory({
-              plotId: created.id,
-              year: numericYear,
-              cropId: cleaned.cropId,
-            });
-          }
-          syncedPlots.push({
-            ...created,
-            cropId: savedHistory ? savedHistory.crop_id : null,
-            historyId: savedHistory ? savedHistory.id : null,
-          });
-        }
-      }
-
-      for (const oldPlot of plotsToDelete) {
-        await deletePlot(field.id, oldPlot.id);
-      }
-    } catch (err) {
-      const rollbackTasks = [
-        ...createdIds.map((id) => deletePlot(field.id, id)),
-        ...updatedBackups.map((b) => updatePlot(field.id, b.id, { label: b.label, path: b.path })),
-      ];
-      if (rollbackTasks.length > 0) {
-        await Promise.allSettled(rollbackTasks);
-      }
-      throw fail(
-        err?.code || 'LAYOUT_SYNC_FAILED',
-        `${err?.message || 'Не вдалося зберегти розбивку ділянок на сервері.'} Зміни цього кроку скасовано.`
-      );
-    }
+    });
 
     field.seasons[numericYear] = {
       ...season,
+      year: numericYear,
       plots: syncedPlots,
       updatedAt: new Date().toISOString(),
     };
@@ -300,7 +205,7 @@ export async function saveSeasonLayout(fieldId, year, plots) {
   }
   field.seasons[numericYear] = {
     ...field.seasons[numericYear],
-    plots: plots.map(cleanPlot),
+    plots: plots.map((p) => cleanPlot(p, numericYear)),
     updatedAt: new Date().toISOString(),
   };
   write(db);
@@ -328,37 +233,55 @@ export async function createSeason(fieldId, { mode = 'copy', year: explicitYear 
   }
 
   const sourceSeason = field.seasons[minYear] || Object.values(field.seasons)[0];
-  if (serverMode && mode !== 'copy') {
-    throw fail(
-      'SINGLE_SEASON_UNSUPPORTED',
-      'Для збереженого поля неможливо створити окрему геометрію попереднього сезону без ділянок. Оберіть копіювання наявної розбивки.'
-    );
-  }
 
-  const plots =
+  const draftPlots =
     mode === 'copy' && sourceSeason && Array.isArray(sourceSeason.plots) && sourceSeason.plots.length > 0
       ? sourceSeason.plots.map((p) =>
-          cleanPlot({
-            ...makePlot(p.path, {
-              label: p.label,
-              id: serverMode && isPositiveInt(p.id) ? Number(p.id) : undefined,
-            }),
-            cropId: null,
-            historyId: null,
-          })
+          cleanPlot(
+            {
+              ...makePlot(p.path, {
+                label: p.label,
+                id: serverMode ? undefined : undefined,
+              }),
+              cropId: null,
+              historyId: null,
+            },
+            targetYear
+          )
         )
-      : [cleanPlot(makePlot(field.boundary, { label: 'A' }))];
-
-  field.seasons[targetYear] = {
-    year: targetYear,
-    plots,
-    updatedAt: new Date().toISOString(),
-  };
+      : [cleanPlot(makePlot(field.boundary, { label: 'A' }), targetYear)];
 
   if (!serverMode) {
+    field.seasons[targetYear] = {
+      year: targetYear,
+      plots: draftPlots,
+      updatedAt: new Date().toISOString(),
+    };
     write(db);
     return clone(field);
   }
+
+  const savedPlots = await savePlotsLayoutBatch(field.id, {
+    year: targetYear,
+    plots: draftPlots,
+  });
+
+  field.seasons[targetYear] = {
+    year: targetYear,
+    plots: savedPlots.map((p) =>
+      cleanPlot(
+        {
+          ...p,
+          year: p.year ?? targetYear,
+          cropId: null,
+          historyId: null,
+        },
+        targetYear
+      )
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+
   return field;
 }
 
@@ -373,30 +296,14 @@ export async function saveCropRecord(fieldId, year, plotId, cropId) {
   if (!plot) throw fail('PLOT_NOT_FOUND', 'Ділянку не знайдено.');
 
   if (isPositiveInt(plotId)) {
-    if (cropId) {
-      const saved = await savePlotCropHistory({
-        plotId: Number(plotId),
-        year: numericYear,
-        cropId,
-      });
-      plot.cropId = saved?.crop_id ?? cropId;
-      plot.historyId = saved?.id ?? plot.historyId ?? null;
-    } else {
-      let historyId = isPositiveInt(plot.historyId) ? Number(plot.historyId) : null;
-      if (!historyId) {
-        const records = await getPlotHistory(Number(plotId));
-        const existing = records.find((r) => Number(r.year) === numericYear);
-        historyId = existing?.id ?? null;
-      }
-      if (historyId) {
-        await deletePlotCropHistory({
-          plotId: Number(plotId),
-          historyId,
-        });
-      }
-      plot.cropId = null;
-      plot.historyId = null;
-    }
+    const normalizedCropId = cropId ? cropId : null;
+    const saved = await savePlotCropHistory({
+      plotId: Number(plotId),
+      year: numericYear,
+      cropId: normalizedCropId,
+    });
+    plot.cropId = saved?.crop_id ?? null;
+    plot.historyId = saved?.id ?? plot.historyId ?? null;
   } else {
     plot.cropId = cropId || null;
     plot.historyId = null;
