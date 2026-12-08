@@ -6,5 +6,6 @@ class CropResponse(BaseModel):
 
     id: int
     name: str
-    
+    code: str | None = None
+
     model_config = ConfigDict(from_attributes=True)

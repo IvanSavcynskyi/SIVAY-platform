@@ -22,11 +22,11 @@ class PlotHistory(Base):
     plot_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("plots.id", ondelete="CASCADE"), nullable=False
     )
-    crop_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("crops.id", ondelete="RESTRICT"), nullable=False
+    crop_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("crops.id", ondelete="SET NULL"), nullable=True
     )
     year: Mapped[int] = mapped_column(Integer, nullable=False)
 
     # Relationships
     plot: Mapped["Plot"] = relationship("Plot", back_populates="plot_history")
-    crop: Mapped["Crop"] = relationship("Crop", back_populates="plot_history")
+    crop: Mapped["Crop | None"] = relationship("Crop", back_populates="plot_history")

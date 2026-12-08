@@ -25,6 +25,7 @@ class Crop(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String, unique=True, index=True, nullable=False)
+    code: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
 
     # Relationships
     market_products: Mapped[list["MarketProduct"]] = relationship(

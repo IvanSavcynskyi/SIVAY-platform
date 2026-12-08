@@ -37,11 +37,12 @@ async def create_plot_history(
     """
     await verify_plot_access(db, plot_id, current_user.id)
 
-    crop = await get_crop_by_id(db=db, crop_id=history_in.crop_id)
-    if not crop:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Культуру не знайдено"
-        )
+    if history_in.crop_id is not None:
+        crop = await get_crop_by_id(db=db, crop_id=history_in.crop_id)
+        if not crop:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Культуру не знайдено"
+            )
 
     return await create_or_upsert_history(db=db, history_in=history_in, plot_id=plot_id)
 

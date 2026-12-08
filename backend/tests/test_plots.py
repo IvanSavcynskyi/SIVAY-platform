@@ -221,3 +221,95 @@ async def test_create_and_update_plot_with_label(async_client: AsyncClient, auth
     )
     assert update_resp.status_code == 200
     assert update_resp.json()["label"] == "B"
+
+
+@pytest.mark.asyncio
+async def test_update_plot_outside_field_returns_400(async_client: AsyncClient, auth_headers: dict):
+    """PUT / PATCH ділянки з геометрією поза межами поля має повертати 400."""
+    field_id = await _create_field(async_client, auth_headers)
+
+    create_resp = await async_client.post(
+        f"/api/v1/fields/{field_id}/plots/",
+        json={"geom": VALID_PLOT_GEOJSON, "label": "A", "year": 2026},
+        headers=auth_headers,
+    )
+    assert create_resp.status_code == 201
+    plot_id = create_resp.json()["id"]
+
+    for method in (async_client.put, async_client.patch):
+        resp = await method(
+            f"/api/v1/fields/{field_id}/plots/{plot_id}",
+            json={"geom": INVALID_PLOT_GEOJSON},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_atomic_batch_layout_per_year_and_rollback(
+    async_client: AsyncClient,
+    auth_headers: dict,
+    seeded_crop: int,
+):
+    """Атомарне збереження розбивки за роками та повний rollback при невалідній розбивці."""
+    field_id = await _create_field(async_client, auth_headers)
+
+    # Початкова ділянка для 2025 року (не має затиратися змінами 2026)
+    resp_2025 = await async_client.post(
+        f"/api/v1/fields/{field_id}/plots/",
+        json={"geom": VALID_PLOT_GEOJSON, "label": "A", "year": 2025},
+        headers=auth_headers,
+    )
+    assert resp_2025.status_code == 201
+
+    # Дві суміжні ділянки в межах поля (30.0–30.1 / 50.0–50.1) для 2026 року
+    left_half = {
+        "type": "Polygon",
+        "coordinates": [[[30.0, 50.0], [30.05, 50.0], [30.05, 50.1], [30.0, 50.1], [30.0, 50.0]]],
+    }
+    right_half = {
+        "type": "Polygon",
+        "coordinates": [[[30.05, 50.0], [30.1, 50.0], [30.1, 50.1], [30.05, 50.1], [30.05, 50.0]]],
+    }
+
+    batch_ok = await async_client.put(
+        f"/api/v1/fields/{field_id}/plots/batch",
+        json={
+            "year": 2026,
+            "plots": [
+                {"label": "A", "geom": left_half, "crop_id": seeded_crop},
+                {"label": "B", "geom": right_half, "crop_id": None},
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert batch_ok.status_code == 200, batch_ok.text
+    created_2026 = batch_ok.json()
+    assert len(created_2026) == 2
+
+    # 2025 рік не змінився
+    plots_2025 = await async_client.get(
+        f"/api/v1/fields/{field_id}/plots/?year=2025", headers=auth_headers
+    )
+    assert len(plots_2025.json()) == 1
+
+    # Невалідний batch (друга ділянка виходить за межі поля) -> 400 і повний rollback
+    batch_fail = await async_client.put(
+        f"/api/v1/fields/{field_id}/plots/batch",
+        json={
+            "year": 2026,
+            "plots": [
+                {"label": "X", "geom": left_half},
+                {"label": "Y", "geom": INVALID_PLOT_GEOJSON},
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert batch_fail.status_code == 400
+
+    # Ділянки 2026 року залишилися без змін (A, B, а не X)
+    plots_2026_after = await async_client.get(
+        f"/api/v1/fields/{field_id}/plots/?year=2026", headers=auth_headers
+    )
+    labels_2026 = [p["label"] for p in plots_2026_after.json()]
+    assert labels_2026 == ["A", "B"]

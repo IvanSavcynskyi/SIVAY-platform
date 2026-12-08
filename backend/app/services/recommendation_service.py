@@ -10,38 +10,49 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.crud.crud_field import get_field
+from app.crud.crud_market_product import get_latest_market_prices
 from app.crud.crud_plot_history import get_history_with_crops_by_plot_id
 from app.models.plot import Plot
 from app.models.plot_history import PlotHistory
 from app.schemas.recommendation import (
     MLCropHistoryItemSchema,
     MLFieldSchema,
+    MLHistoryGapItemSchema,
     MLRecommendationRequest,
     MLRecommendationResponse,
+    RecommendationEconomicsSchema,
     RecommendationRequest,
     RecommendationResponse,
 )
 
 SUPPORTED_GEOMETRY_TYPES = {"Polygon", "MultiPolygon"}
 
+# Точний мапінг 19 культур БД у коди каталогу ML-моделі
 UKRAINIAN_CROP_TO_ML_CODE: dict[str, str] = {
-    "соя": "soybean",
-    "пшениця": "wheat_winter",
     "пшениця озима": "wheat_winter",
     "пшениця яра": "wheat_spring",
-    "кукурудза": "corn",
-    "соняшник": "sunflower",
-    "ріпак": "rapeseed_winter",
-    "ріпак озимий": "rapeseed_winter",
-    "ріпак ярий": "rapeseed_spring",
-    "ячмінь": "barley_spring",
+    "пшениця тверда": "wheat_durum",
+    "кукурудза": "maize_grain",
     "ячмінь озимий": "barley_winter",
     "ячмінь ярий": "barley_spring",
-    "горох": "peas",
-    "гречка": "buckwheat",
-    "овес": "oat",
     "жито": "rye",
+    "овес": "oat",
+    "просо": "millet",
+    "гречка": "buckwheat",
+    "сорго": "sorghum",
+    "тритикале": "triticale",
+    "соя": "soybean",
+    "горох": "pea_dry",
+    "соняшник": "sunflower",
+    "ріпак озимий": "rapeseed_winter",
+    "ріпак ярий": "rapeseed_spring",
+    "гірчиця": "mustard",
     "цукровий буряк": "sugar_beet",
+    # Додаткові аліаси
+    "пшениця": "wheat_winter",
+    "ячмінь": "barley_spring",
+    "ріпак": "rapeseed_winter",
 }
 
 
@@ -54,7 +65,6 @@ def geometry_to_geojson(geom: Any) -> dict[str, Any]:
         geojson = geom
     else:
         shape = to_shape(geom)
-        # Convert nested coordinate tuples produced by shapely.geometry.mapping into plain lists
         geojson = json.loads(json.dumps(shapely.geometry.mapping(shape)))
 
     geom_type = geojson.get("type")
@@ -66,27 +76,36 @@ def geometry_to_geojson(geom: Any) -> dict[str, Any]:
     return geojson
 
 
-def map_crop_name_to_ml_code(crop_name: str) -> str:
-    """Перетворює назву культури з БД у код культури для ML-моделі."""
+def map_crop_name_to_ml_code(crop_name: str, crop_code: str | None = None) -> str:
+    """Повертає код культури для ML-моделі (пріоритет: crop.code з БД -> мапінг -> назва)."""
+    if crop_code and crop_code.strip():
+        return crop_code.strip()
     normalized = crop_name.strip().lower()
     return UKRAINIAN_CROP_TO_ML_CODE.get(normalized, crop_name.strip())
 
 
-def build_crop_history(
+def split_history_and_gaps(
     history_records: Sequence[PlotHistory],
-) -> list[MLCropHistoryItemSchema]:
-    """Формує відсортований за роком список історії культур для ML-сервісу."""
-    items: list[MLCropHistoryItemSchema] = []
+) -> tuple[list[MLCropHistoryItemSchema], list[MLHistoryGapItemSchema]]:
+    """Розділяє історію посівів на заповнені сезони (crop_history) та пропуски (history_gaps)."""
+    crop_history: list[MLCropHistoryItemSchema] = []
+    history_gaps: list[MLHistoryGapItemSchema] = []
+
     for record in sorted(history_records, key=lambda r: r.year):
-        if record.crop is None:
+        if record.crop_id is None or record.crop is None:
+            history_gaps.append(
+                MLHistoryGapItemSchema(season_year=record.year, reason="unknown")
+            )
             continue
-        items.append(
+
+        crop_history.append(
             MLCropHistoryItemSchema(
-                crop=map_crop_name_to_ml_code(record.crop.name),
+                crop=map_crop_name_to_ml_code(record.crop.name, record.crop.code),
                 year=record.year,
             )
         )
-    return items
+
+    return crop_history, history_gaps
 
 
 def build_ml_request(
@@ -94,10 +113,19 @@ def build_ml_request(
     plot: Plot,
     history_records: Sequence[PlotHistory],
     request_in: RecommendationRequest,
+    market_prices: dict[str, dict[str, Any]] | None = None,
 ) -> MLRecommendationRequest:
     """Формує повний payload запиту до зовнішнього ML-сервісу з даних БД і фронтенду."""
     geometry = geometry_to_geojson(plot.geom)
-    crop_history = build_crop_history(history_records)
+    crop_history, history_gaps = split_history_and_gaps(history_records)
+
+    economics_payload: dict[str, Any] | None = (
+        dict(request_in.economics) if request_in.economics is not None else None
+    )
+    if market_prices:
+        if economics_payload is None:
+            economics_payload = {}
+        economics_payload.setdefault("market_prices", market_prices)
 
     return MLRecommendationRequest(
         field=MLFieldSchema(
@@ -108,12 +136,45 @@ def build_ml_request(
         as_of_date=request_in.as_of_date,
         target_season=request_in.target_season,
         crop_history=crop_history,
+        history_gaps=history_gaps,
         management=request_in.management,
         constraints=request_in.constraints,
-        economics=request_in.economics,
+        economics=economics_payload,
         personalization=request_in.personalization,
         options=request_in.options,
     )
+
+
+def apply_market_prices_fallback(
+    ml_response: MLRecommendationResponse,
+    market_prices: dict[str, dict[str, Any]],
+) -> MLRecommendationResponse:
+    """Підставляє ціни парсера у відповідь, якщо ML-модель повернула null у блоці economics."""
+    if not market_prices or not ml_response.results:
+        return ml_response
+
+    for item in ml_response.results:
+        price_info = market_prices.get(item.crop_id)
+        if not price_info:
+            continue
+
+        if item.economics is None:
+            item.economics = RecommendationEconomicsSchema()
+
+        if item.economics.price_uah_t is None:
+            item.economics.price_uah_t = price_info["price_uah_t"]
+        if item.economics.price_date is None:
+            item.economics.price_date = price_info["price_date"]
+        if (
+            item.economics.yield_t_field is not None
+            and item.economics.revenue_uah_field is None
+            and item.economics.price_uah_t is not None
+        ):
+            item.economics.revenue_uah_field = round(
+                item.economics.yield_t_field * item.economics.price_uah_t, 2
+            )
+
+    return ml_response
 
 
 async def call_ml_recommendations_api(
@@ -121,12 +182,13 @@ async def call_ml_recommendations_api(
     *,
     http_client: httpx.AsyncClient | None = None,
 ) -> MLRecommendationResponse:
-    """Асинхронно відправляє запит на ML-сервіс та обробляє мережеві/HTTP помилки."""
+    """Асинхронно відправляє запит на ML-сервіс з Bearer-токеном та обробляє помилки."""
     endpoint = f"{settings.MODEL_API_URL.rstrip('/')}/recommendations"
     payload = ml_request.model_dump(mode="json", exclude_none=True)
+    headers = {"Authorization": f"Bearer {settings.SIVAY_API_KEY}"}
 
     async def _send(client: httpx.AsyncClient) -> httpx.Response:
-        return await client.post(endpoint, json=payload)
+        return await client.post(endpoint, json=payload, headers=headers)
 
     try:
         if http_client is not None:
@@ -169,13 +231,19 @@ async def get_plot_recommendations(
     request_in: RecommendationRequest,
     http_client: httpx.AsyncClient | None = None,
 ) -> RecommendationResponse:
-    """Отримує історію ділянки, звертається до ML-моделі та повертає відповідь для фронтенду."""
+    """Отримує історію ділянки, ціни парсера, звертається до ML-моделі та повертає відповідь."""
     history_records = await get_history_with_crops_by_plot_id(db, plot_id=plot.id)
+    field = await get_field(db, field_id=plot.field_id)
+    market_prices = await get_latest_market_prices(
+        db, region=field.region if field else None
+    )
+
     try:
         ml_request = build_ml_request(
             plot=plot,
             history_records=history_records,
             request_in=request_in,
+            market_prices=market_prices,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -186,6 +254,7 @@ async def get_plot_recommendations(
     ml_response = await call_ml_recommendations_api(
         ml_request, http_client=http_client
     )
+    ml_response = apply_market_prices_fallback(ml_response, market_prices)
 
     return RecommendationResponse(
         plot_id=plot.id,

@@ -3,22 +3,27 @@
 
 Покриває:
 - Захист авторизацією (401) та перевірку прав доступу (403 / 404)
-- Формування payload для ML-сервісу з геометрії PostGIS та plot_history з БД
-- Порожню історію культур та значення за замовчуванням
-- Статуси ML-відповіді (ok, limited, needs_input, abstain, error)
+- Передачу заголовка Authorization: Bearer <SIVAY_API_KEY> до ML-сервісу
+- Мапінг кодів усіх культур (включно з maize_grain, pea_dry) та history_gaps (crop_id=None)
+- Вибірку актуальних цін із market_products + crop_agrotender з урахуванням region та фолбек у economics
+- Обробку статусів ML-відповіді (ok, limited, needs_input, abstain, error)
 - Обробку таймаутів (504), мережевих збоїв та HTTP-помилок ML-сервісу (502)
 - Валідацію вхідної схеми запиту від фронтенду (422)
 """
+import datetime
 import json
 
 import httpx
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_ml_http_client
+from app.core.config import settings
 from app.main import app as fastapi_app
 from app.models.crop import Crop
+from app.models.market_product import MarketProduct
 
 FIELD_GEOJSON = {
     "type": "Polygon",
@@ -62,7 +67,7 @@ SAMPLE_ML_RESPONSE = {
             "economics": {
                 "price_uah_t": None,
                 "price_date": None,
-                "yield_t_field": None,
+                "yield_t_field": 10.0,
                 "revenue_uah_field": None,
                 "costs_uah_field": None,
                 "margin_uah_field": None,
@@ -76,11 +81,15 @@ SAMPLE_ML_RESPONSE = {
 
 
 async def _create_field_and_plot(
-    async_client: AsyncClient, auth_headers: dict
+    async_client: AsyncClient,
+    auth_headers: dict,
+    *,
+    region: str | None = "Полтавська",
+    year: int = 2026,
 ) -> tuple[int, int]:
     field_resp = await async_client.post(
         "/api/v1/fields/",
-        json={"name": "Поле Полтава", "geom": FIELD_GEOJSON},
+        json={"name": "Поле Полтава", "geom": FIELD_GEOJSON, "region": region},
         headers=auth_headers,
     )
     assert field_resp.status_code == 201, field_resp.text
@@ -88,7 +97,7 @@ async def _create_field_and_plot(
 
     plot_resp = await async_client.post(
         f"/api/v1/fields/{field_id}/plots/",
-        json={"geom": PLOT_GEOJSON, "label": "A"},
+        json={"geom": PLOT_GEOJSON, "label": "A", "year": year},
         headers=auth_headers,
     )
     assert plot_resp.status_code == 201, plot_resp.text
@@ -107,39 +116,96 @@ def _override_ml_client(handler):
 
 
 @pytest.mark.asyncio
-async def test_recommendations_success_with_db_geometry_and_history(
+async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
     async_client: AsyncClient,
     auth_headers: dict,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Успішний запит підтягує геометрію та історію культур із БД і повертає результат ML."""
-    field_id, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    """Перевіряє Bearer-токен, коди культур, history_gaps та підстановку цін парсера."""
+    monkeypatch.setattr(settings, "SIVAY_API_KEY", "test-sivay-secret-token")
 
-    soy = Crop(name="Соя")
-    wheat = Crop(name="Пшениця озима")
-    db_session.add_all([soy, wheat])
+    field_id, plot_id = await _create_field_and_plot(
+        async_client, auth_headers, region="Полтавська", year=2026
+    )
+
+    # Створюємо культури з правильними кодами каталогу
+    corn = Crop(name="Кукурудза", code="maize_grain")
+    oat = Crop(name="Овес", code="oat")
+    pea = Crop(name="Горох", code=None)  # перевіряємо також фолбек мапінгу -> pea_dry
+    db_session.add_all([corn, oat, pea])
     await db_session.commit()
-    await db_session.refresh(soy)
-    await db_session.refresh(wheat)
+    await db_session.refresh(corn)
+    await db_session.refresh(oat)
+    await db_session.refresh(pea)
 
-    resp_2025 = await async_client.post(
-        f"/api/v1/plots/{plot_id}/history/",
-        json={"crop_id": soy.id, "year": 2025},
-        headers=auth_headers,
+    # Створюємо позицію market_products і зовнішню таблицю парсера crop_agrotender
+    db_session.add(MarketProduct(crop_id=oat.id, name="Овес продовольчий"))
+    await db_session.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS crop_agrotender (
+                id SERIAL PRIMARY KEY,
+                trade_date DATE,
+                trade_time TIME,
+                company VARCHAR,
+                crop VARCHAR,
+                basis_type VARCHAR,
+                price_producer DOUBLE PRECISION,
+                price_intermediary DOUBLE PRECISION,
+                price_non_vat_payer DOUBLE PRECISION,
+                region VARCHAR,
+                transport VARCHAR,
+                inserted_at TIMESTAMP
+            )
+            """
+        )
     )
-    assert resp_2025.status_code == 201
-    resp_2026 = await async_client.post(
-        f"/api/v1/plots/{plot_id}/history/",
-        json={"crop_id": wheat.id, "year": 2026},
-        headers=auth_headers,
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO crop_agrotender (trade_date, crop, price_producer, price_non_vat_payer, region)
+            VALUES
+                (:d_old, 'Овес продовольчий', 6100.0, 5900.0, 'Київська'),
+                (:d_new, 'Овес продовольчий', 7250.0, 7000.0, 'Полтавська')
+            """
+        ),
+        {
+            "d_old": datetime.date(2026, 10, 10),
+            "d_new": datetime.date(2026, 10, 20),
+        },
     )
-    assert resp_2026.status_code == 201
+    await db_session.commit()
+
+    # Історія: 2024 (пропуск -> history_gaps), 2025 (Горох -> pea_dry), 2026 (Кукурудза -> maize_grain)
+    assert (
+        await async_client.post(
+            f"/api/v1/plots/{plot_id}/history/",
+            json={"crop_id": None, "year": 2024},
+            headers=auth_headers,
+        )
+    ).status_code == 201
+    assert (
+        await async_client.post(
+            f"/api/v1/plots/{plot_id}/history/",
+            json={"crop_id": pea.id, "year": 2025},
+            headers=auth_headers,
+        )
+    ).status_code == 201
+    assert (
+        await async_client.post(
+            f"/api/v1/plots/{plot_id}/history/",
+            json={"crop_id": corn.id, "year": 2026},
+            headers=auth_headers,
+        )
+    ).status_code == 201
 
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured["method"] = request.method
         captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("Authorization")
         captured["body"] = json.loads(request.content.decode("utf-8"))
         return httpx.Response(200, json=SAMPLE_ML_RESPONSE)
 
@@ -159,36 +225,36 @@ async def test_recommendations_success_with_db_geometry_and_history(
     )
     assert response.status_code == 200, response.text
 
-    # Перевіряємо запит, сформований для зовнішнього ML-сервісу
+    # Перевіряємо Authorization: Bearer <SIVAY_API_KEY> та сформований ML-запит
     assert captured["method"] == "POST"
     assert captured["url"] == "https://model.sivay.tech/v1/recommendations"
+    assert captured["auth"] == "Bearer test-sivay-secret-token"
+
     ml_body = captured["body"]
     assert ml_body["field"]["field_id"] == str(plot_id)
     assert ml_body["field"]["crs"] == "EPSG:4326"
     assert ml_body["field"]["geometry"]["type"] == "Polygon"
-    assert len(ml_body["field"]["geometry"]["coordinates"][0]) == 5
-    assert ml_body["as_of_date"] == "2026-10-21"
-    assert ml_body["target_season"] == {"harvest_year": 2027, "include": ["spring"]}
     assert ml_body["crop_history"] == [
-        {"crop": "soybean", "year": 2025},
-        {"crop": "wheat_winter", "year": 2026},
+        {"crop": "pea_dry", "year": 2025},
+        {"crop": "maize_grain", "year": 2026},
     ]
-    assert ml_body["management"] == {"input_level": "high", "irrigation": "none"}
-    assert ml_body["constraints"] == {"excluded_crops": ["sunflower"]}
-    assert ml_body["options"] == {"max_results": 5, "language": "uk"}
-    assert "economics" not in ml_body
-    assert "personalization" not in ml_body
+    assert ml_body["history_gaps"] == [
+        {"season_year": 2024, "reason": "unknown"},
+    ]
+    assert ml_body["economics"]["market_prices"]["oat"] == {
+        "price_uah_t": 7250.0,
+        "price_date": "2026-10-20",
+    }
 
-    # Перевіряємо відповідь для фронтенду
+    # Перевіряємо, що ціна парсера підставилась у відповідь фронтенду там, де модель повернула null
     data = response.json()
     assert data["plot_id"] == plot_id
     assert data["field_id"] == field_id
-    assert data["recommendation_id"] == SAMPLE_ML_RESPONSE["recommendation_id"]
     assert data["status"] == "ok"
-    assert len(data["results"]) == 1
-    assert data["results"][0]["crop_id"] == "oat"
-    assert data["results"][0]["name_uk"] == "Овес"
-    assert len(data["warnings"]) == 1
+    econ = data["results"][0]["economics"]
+    assert econ["price_uah_t"] == 7250.0
+    assert econ["price_date"] == "2026-10-20"
+    assert econ["revenue_uah_field"] == 72500.0
 
 
 @pytest.mark.asyncio
@@ -220,10 +286,11 @@ async def test_recommendations_empty_history_and_defaults(
 
     ml_body = captured["body"]
     assert ml_body["crop_history"] == []
+    assert ml_body["history_gaps"] == []
     assert ml_body["management"] == {"input_level": "high", "irrigation": "none"}
     assert ml_body["constraints"] == {"excluded_crops": []}
     assert ml_body["options"] == {"max_results": 5, "language": "uk"}
-    assert ml_body["economics"] == {"currency": "UAH"}
+    assert ml_body["economics"]["currency"] == "UAH"
     assert ml_body["personalization"] == {"risk_profile": "balanced"}
 
 

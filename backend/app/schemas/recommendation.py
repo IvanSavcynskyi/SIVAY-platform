@@ -85,6 +85,13 @@ class MLCropHistoryItemSchema(BaseModel):
     year: int
 
 
+class MLHistoryGapItemSchema(BaseModel):
+    """Елемент пропущеного/невідомого сезону у контракті ML-моделі."""
+
+    season_year: int
+    reason: str = "unknown"
+
+
 class MLRecommendationRequest(BaseModel):
     """Повний payload запиту до зовнішнього ML-сервісу."""
 
@@ -92,6 +99,7 @@ class MLRecommendationRequest(BaseModel):
     as_of_date: date
     target_season: TargetSeasonSchema
     crop_history: list[MLCropHistoryItemSchema] = Field(default_factory=list)
+    history_gaps: list[MLHistoryGapItemSchema] = Field(default_factory=list)
     management: ManagementSchema = Field(default_factory=ManagementSchema)
     constraints: ConstraintsSchema = Field(default_factory=ConstraintsSchema)
     economics: dict[str, Any] | None = None

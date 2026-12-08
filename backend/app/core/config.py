@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # --- ML Model Service ---
     MODEL_API_URL: str = "https://model.sivay.tech/v1"
     MODEL_API_TIMEOUT_SECONDS: float = 30.0
+    SIVAY_API_KEY: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,20 +1,11 @@
 """Offline unit checks for ML recommendation schemas and service logic."""
-import asyncio
 import os
-import sys
 import unittest
 
 os.environ.setdefault("POSTGRES_USER", "test")
 os.environ.setdefault("POSTGRES_PASSWORD", "test")
 os.environ.setdefault("SECRET_KEY", "ci-test-only")
-
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-import httpx
-from fastapi import HTTPException
-from geoalchemy2.shape import from_shape
-from shapely.geometry import MultiPolygon, Polygon
+os.environ.setdefault("SIVAY_API_KEY", "ci-test-api-key")
 
 from app.core.config import settings
 from app.models.crop import Crop
@@ -22,90 +13,101 @@ from app.models.plot import Plot
 from app.models.plot_history import PlotHistory
 from app.schemas.recommendation import RecommendationRequest
 from app.services.recommendation_service import (
+    apply_market_prices_fallback,
     build_ml_request,
-    call_ml_recommendations_api,
     geometry_to_geojson,
     map_crop_name_to_ml_code,
 )
+from app.schemas.recommendation import MLRecommendationResponse
 
 
 class RecommendationServiceTests(unittest.TestCase):
-    def test_default_model_api_url(self):
+    def test_default_model_api_url_and_api_key(self):
         self.assertEqual(settings.MODEL_API_URL, "https://model.sivay.tech/v1")
+        self.assertTrue(hasattr(settings, "SIVAY_API_KEY"))
 
     def test_geometry_to_geojson_supports_polygon_and_multipolygon(self):
-        poly = Polygon(
-            [(34.501, 49.598), (34.523, 49.598), (34.523, 49.612), (34.501, 49.612), (34.501, 49.598)]
+        poly_dict = {
+            "type": "Polygon",
+            "coordinates": [[[34.501, 49.598], [34.523, 49.598], [34.523, 49.612], [34.501, 49.612], [34.501, 49.598]]],
+        }
+        self.assertEqual(geometry_to_geojson(poly_dict)["type"], "Polygon")
+
+        multi_dict = {"type": "MultiPolygon", "coordinates": [poly_dict["coordinates"]]}
+        self.assertEqual(geometry_to_geojson(multi_dict)["type"], "MultiPolygon")
+
+    def test_all_19_crop_codes_and_history_gaps(self):
+        expected = {
+            "Пшениця озима": "wheat_winter",
+            "Пшениця яра": "wheat_spring",
+            "Пшениця тверда": "wheat_durum",
+            "Кукурудза": "maize_grain",
+            "Ячмінь озимий": "barley_winter",
+            "Ячмінь ярий": "barley_spring",
+            "Жито": "rye",
+            "Овес": "oat",
+            "Просо": "millet",
+            "Гречка": "buckwheat",
+            "Сорго": "sorghum",
+            "Тритикале": "triticale",
+            "Соя": "soybean",
+            "Горох": "pea_dry",
+            "Соняшник": "sunflower",
+            "Ріпак озимий": "rapeseed_winter",
+            "Ріпак ярий": "rapeseed_spring",
+            "Гірчиця": "mustard",
+            "Цукровий буряк": "sugar_beet",
+        }
+        for uk_name, ml_code in expected.items():
+            self.assertEqual(map_crop_name_to_ml_code(uk_name), ml_code)
+
+        plot = Plot(
+            id=42,
+            field_id=10,
+            year=2026,
+            label="A",
+            geom={
+                "type": "Polygon",
+                "coordinates": [[[34.501, 49.598], [34.523, 49.598], [34.523, 49.612], [34.501, 49.612], [34.501, 49.598]]],
+            },
         )
-        geojson_poly = geometry_to_geojson(from_shape(poly, srid=4326))
-        self.assertEqual(geojson_poly["type"], "Polygon")
-        self.assertIsInstance(geojson_poly["coordinates"], list)
-
-        multipoly = MultiPolygon([poly])
-        geojson_multi = geometry_to_geojson(from_shape(multipoly, srid=4326))
-        self.assertEqual(geojson_multi["type"], "MultiPolygon")
-
-    def test_crop_mapping_and_build_ml_request(self):
-        self.assertEqual(map_crop_name_to_ml_code("Соя"), "soybean")
-        self.assertEqual(map_crop_name_to_ml_code("Пшениця озима"), "wheat_winter")
-        self.assertEqual(map_crop_name_to_ml_code("wheat_winter"), "wheat_winter")
-
-        poly = Polygon(
-            [(34.501, 49.598), (34.523, 49.598), (34.523, 49.612), (34.501, 49.612), (34.501, 49.598)]
-        )
-        plot = Plot(id=42, field_id=10, label="A", geom=from_shape(poly, srid=4326))
-        h2026 = PlotHistory(id=2, plot_id=42, crop_id=2, year=2026, crop=Crop(id=2, name="Пшениця озима"))
-        h2025 = PlotHistory(id=1, plot_id=42, crop_id=1, year=2025, crop=Crop(id=1, name="Соя"))
-
+        h_gap = PlotHistory(id=1, plot_id=42, crop_id=None, year=2024, crop=None)
+        h_corn = PlotHistory(id=2, plot_id=42, crop_id=4, year=2025, crop=Crop(id=4, name="Кукурудза", code="maize_grain"))
         req = RecommendationRequest.model_validate(
+            {"as_of_date": "2026-10-21", "target_season": {"harvest_year": 2027, "include": ["spring"]}}
+        )
+        ml_req = build_ml_request(
+            plot=plot,
+            history_records=[h_corn, h_gap],
+            request_in=req,
+            market_prices={"oat": {"price_uah_t": 7250.0, "price_date": "2026-10-20"}},
+        )
+        dumped = ml_req.model_dump(mode="json", exclude_none=True)
+        self.assertEqual(dumped["crop_history"], [{"crop": "maize_grain", "year": 2025}])
+        self.assertEqual(dumped["history_gaps"], [{"season_year": 2024, "reason": "unknown"}])
+        self.assertEqual(dumped["economics"]["market_prices"]["oat"]["price_uah_t"], 7250.0)
+
+    def test_market_prices_fallback_fills_null_economics(self):
+        ml_resp = MLRecommendationResponse.model_validate(
             {
-                "as_of_date": "2026-10-21",
-                "target_season": {"harvest_year": 2027, "include": ["spring"]},
+                "status": "ok",
+                "results": [
+                    {
+                        "rank": 1,
+                        "crop_id": "oat",
+                        "name_uk": "Овес",
+                        "economics": {"price_uah_t": None, "price_date": None, "yield_t_field": 5.0},
+                    }
+                ],
+                "warnings": [],
             }
         )
-        ml_req = build_ml_request(plot=plot, history_records=[h2026, h2025], request_in=req)
-        dumped = ml_req.model_dump(mode="json", exclude_none=True)
-
-        self.assertEqual(dumped["field"]["field_id"], "42")
-        self.assertEqual(dumped["field"]["crs"], "EPSG:4326")
-        self.assertEqual(
-            dumped["crop_history"],
-            [{"crop": "soybean", "year": 2025}, {"crop": "wheat_winter", "year": 2026}],
+        enriched = apply_market_prices_fallback(
+            ml_resp, {"oat": {"price_uah_t": 7000.0, "price_date": "2026-10-20"}}
         )
-
-    def test_call_ml_api_success_and_error_mapping(self):
-        poly = Polygon(
-            [(34.501, 49.598), (34.523, 49.598), (34.523, 49.612), (34.501, 49.612), (34.501, 49.598)]
-        )
-        plot = Plot(id=1, field_id=1, geom=from_shape(poly, srid=4326))
-        req = RecommendationRequest.model_validate(
-            {"target_season": {"harvest_year": 2027, "include": ["spring"]}}
-        )
-        ml_req = build_ml_request(plot=plot, history_records=[], request_in=req)
-
-        async def _run():
-            ok_transport = httpx.MockTransport(
-                lambda r: httpx.Response(200, json={"status": "ok", "results": [], "warnings": []})
-            )
-            async with httpx.AsyncClient(transport=ok_transport) as client:
-                res = await call_ml_recommendations_api(ml_req, http_client=client)
-                self.assertEqual(res.status, "ok")
-
-            def raise_timeout(request: httpx.Request) -> httpx.Response:
-                raise httpx.ReadTimeout("timeout", request=request)
-
-            async with httpx.AsyncClient(transport=httpx.MockTransport(raise_timeout)) as client:
-                with self.assertRaises(HTTPException) as ctx:
-                    await call_ml_recommendations_api(ml_req, http_client=client)
-                self.assertEqual(ctx.exception.status_code, 504)
-
-            bad_http = httpx.MockTransport(lambda r: httpx.Response(502, text="bad"))
-            async with httpx.AsyncClient(transport=bad_http) as client:
-                with self.assertRaises(HTTPException) as ctx:
-                    await call_ml_recommendations_api(ml_req, http_client=client)
-                self.assertEqual(ctx.exception.status_code, 502)
-
-        asyncio.run(_run())
+        self.assertEqual(enriched.results[0].economics.price_uah_t, 7000.0)
+        self.assertEqual(enriched.results[0].economics.price_date, "2026-10-20")
+        self.assertEqual(enriched.results[0].economics.revenue_uah_field, 35000.0)
 
 
 if __name__ == "__main__":
