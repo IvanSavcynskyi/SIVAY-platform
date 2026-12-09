@@ -6,6 +6,7 @@ import { listCrops } from '../../services/cropsApi';
 import { getFieldWithPlots } from '../../services/fieldsApi';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import { submitAnalysisRequest } from '../../services/analysisApi';
+import { navigate } from '../../router/navigation';
 import { formatHa, plotsWord } from '../../utils/format';
 import { totalAreaHa } from './lib/plots';
 import AccordionSection from './components/AccordionSection';
@@ -132,6 +133,12 @@ export default function NewAnalysis() {
         targetPlotIds,
       });
       setResult(nextResult);
+      if (nextResult?.isDemo) {
+        navigate('/analysis/results/demo');
+      } else {
+        const targetId = nextResult?.recommendation_id || nextResult?.id;
+        navigate(targetId ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results');
+      }
     } catch (e) {
       setSubmitError(e.message || 'Не вдалося виконати аналіз.');
     } finally {
