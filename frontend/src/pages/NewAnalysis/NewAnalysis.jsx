@@ -136,8 +136,8 @@ export default function NewAnalysis() {
       if (nextResult?.isDemo) {
         navigate('/analysis/results/demo');
       } else {
-        const targetId = nextResult?.recommendation_id || nextResult?.id;
-        navigate(targetId ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results');
+        const targetId = nextResult?.analysis_id ?? nextResult?.recommendation_id ?? nextResult?.id;
+        navigate(targetId != null ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results');
       }
     } catch (e) {
       setSubmitError(e.message || 'Не вдалося виконати аналіз.');
