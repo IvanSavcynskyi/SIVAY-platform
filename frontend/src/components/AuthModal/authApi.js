@@ -212,6 +212,92 @@ export function signOut() {
   return { ok: true };
 }
 
+function normalizeOptionalString(value) {
+  if (typeof value !== 'string') return value ?? null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+export async function updateCurrentUser(profileData = {}, explicitToken) {
+  const token = explicitToken || getStoredToken();
+
+  if (!token) {
+    return { ok: false, message: 'Користувач не авторизований.' };
+  }
+
+  const payload = {};
+  if (profileData.email !== undefined) {
+    payload.email = typeof profileData.email === 'string'
+      ? profileData.email.trim().toLowerCase()
+      : profileData.email;
+  }
+  if (profileData.first_name !== undefined) {
+    payload.first_name = normalizeOptionalString(profileData.first_name);
+  }
+  if (profileData.last_name !== undefined) {
+    payload.last_name = normalizeOptionalString(profileData.last_name);
+  }
+  if (profileData.phone_number !== undefined) {
+    payload.phone_number = normalizeOptionalString(profileData.phone_number);
+  }
+  if (profileData.date_of_birth !== undefined) {
+    payload.date_of_birth = normalizeOptionalString(profileData.date_of_birth);
+  }
+
+  const result = await apiRequest('/api/v1/auth/me', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!result.ok) {
+    if (result.status === 401 || result.status === 403) {
+      clearStoredToken();
+    }
+    return result;
+  }
+
+  return {
+    ok: true,
+    user: result.data,
+  };
+}
+
+export async function changePassword({ currentPassword = '', newPassword = '' } = {}, explicitToken) {
+  const token = explicitToken || getStoredToken();
+
+  if (!token) {
+    return { ok: false, message: 'Користувач не авторизований.' };
+  }
+
+  const result = await apiRequest('/api/v1/auth/change-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+
+  if (!result.ok) {
+    if (result.status === 401 || result.status === 403) {
+      clearStoredToken();
+    }
+    return result;
+  }
+
+  return {
+    ok: true,
+    message: result.data?.message || 'Пароль успішно змінено.',
+  };
+}
+
 export async function requestPasswordReset() {
   return {
     ok: false,

@@ -9,6 +9,8 @@ import {
   signIn,
   signUp,
   getCurrentUser,
+  updateCurrentUser,
+  changePassword,
   signOut,
 } from '../src/components/AuthModal/authApi.js';
 
@@ -283,4 +285,133 @@ test('8. apiRequest: provides actionable messages on 502 Bad Gateway and 500 ser
   assert.equal(res500.ok, false);
   assert.equal(res500.status, 500);
   assert.ok(res500.message.includes('500'));
+});
+
+test('9. updateCurrentUser: sends PATCH /api/v1/auth/me with normalized UserUpdate payload', async () => {
+  setStoredToken('profile_jwt_token');
+  let capturedUrl = null;
+  let capturedOptions = null;
+
+  globalThis.fetch = async (url, options) => {
+    capturedUrl = url;
+    capturedOptions = options;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 7,
+        email: 'olena@example.com',
+        role: 'user',
+        first_name: 'Олена',
+        last_name: null,
+        phone_number: '+380501112233',
+        date_of_birth: null,
+      }),
+    };
+  };
+
+  const result = await updateCurrentUser({
+    email: '  Olena@Example.com  ',
+    first_name: '  Олена  ',
+    last_name: '   ',
+    phone_number: ' +380501112233 ',
+    date_of_birth: '',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(capturedUrl, '/api/v1/auth/me');
+  assert.equal(capturedOptions.method, 'PATCH');
+  assert.equal(capturedOptions.headers['Content-Type'], 'application/json');
+  assert.equal(capturedOptions.headers.Authorization, 'Bearer profile_jwt_token');
+
+  const body = JSON.parse(capturedOptions.body);
+  assert.deepEqual(body, {
+    email: 'olena@example.com',
+    first_name: 'Олена',
+    last_name: null,
+    phone_number: '+380501112233',
+    date_of_birth: null,
+  });
+  assert.equal(result.user.first_name, 'Олена');
+});
+
+test('10. updateCurrentUser: handles 409 conflict and clears token on 401', async () => {
+  setStoredToken('active_token');
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 409,
+    json: async () => ({
+      detail: 'Користувач із таким email вже існує',
+    }),
+  });
+
+  const res409 = await updateCurrentUser({ email: 'taken@example.com' });
+  assert.equal(res409.ok, false);
+  assert.equal(res409.status, 409);
+  assert.equal(res409.message, 'Користувач із такою електронною поштою вже зареєстрований.');
+  assert.equal(getStoredToken(), 'active_token');
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({
+      detail: 'Could not validate credentials',
+    }),
+  });
+
+  const res401 = await updateCurrentUser({ email: 'me@example.com' });
+  assert.equal(res401.ok, false);
+  assert.equal(res401.status, 401);
+  assert.equal(getStoredToken(), null);
+});
+
+test('11. changePassword: sends POST /api/v1/auth/change-password and handles 400 error', async () => {
+  setStoredToken('pwd_jwt_token');
+  let capturedUrl = null;
+  let capturedOptions = null;
+
+  globalThis.fetch = async (url, options) => {
+    capturedUrl = url;
+    capturedOptions = options;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        message: 'Пароль успішно змінено',
+      }),
+    };
+  };
+
+  const okRes = await changePassword({
+    currentPassword: 'oldPassword123',
+    newPassword: 'newPassword123',
+  });
+
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.message, 'Пароль успішно змінено');
+  assert.equal(capturedUrl, '/api/v1/auth/change-password');
+  assert.equal(capturedOptions.method, 'POST');
+  assert.equal(capturedOptions.headers.Authorization, 'Bearer pwd_jwt_token');
+  assert.deepEqual(JSON.parse(capturedOptions.body), {
+    current_password: 'oldPassword123',
+    new_password: 'newPassword123',
+  });
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({
+      detail: 'Неправильний поточний пароль',
+    }),
+  });
+
+  const errRes = await changePassword({
+    currentPassword: 'wrongPassword',
+    newPassword: 'newPassword123',
+  });
+
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.status, 400);
+  assert.equal(errRes.message, 'Неправильний поточний пароль');
 });

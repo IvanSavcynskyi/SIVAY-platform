@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { clearStoredToken, getCurrentUser, getStoredToken, signIn, signOut, signUp } from '../components/AuthModal/authApi';
+import {
+  changePassword as changeUserPassword,
+  clearStoredToken,
+  getCurrentUser,
+  getStoredToken,
+  signIn,
+  signOut,
+  signUp,
+  updateCurrentUser,
+} from '../components/AuthModal/authApi';
 import { AuthContext } from './authContextInstance';
 
 export function AuthProvider({ children }) {
@@ -83,6 +92,26 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const updateProfile = useCallback(async (profileData) => {
+    const result = await updateCurrentUser(profileData, token || getStoredToken());
+    if (result.ok && result.user) {
+      setUser(result.user);
+    } else if (result.status === 401 || result.status === 403) {
+      setUser(null);
+      setToken(null);
+    }
+    return result;
+  }, [token]);
+
+  const changePassword = useCallback(async (passwordData) => {
+    const result = await changeUserPassword(passwordData, token || getStoredToken());
+    if (!result.ok && (result.status === 401 || result.status === 403)) {
+      setUser(null);
+      setToken(null);
+    }
+    return result;
+  }, [token]);
+
   const value = useMemo(
     () => ({
       user,
@@ -93,8 +122,10 @@ export function AuthProvider({ children }) {
       register,
       logout,
       refreshUser,
+      updateProfile,
+      changePassword,
     }),
-    [user, token, isLoading, login, register, logout, refreshUser]
+    [user, token, isLoading, login, register, logout, refreshUser, updateProfile, changePassword]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

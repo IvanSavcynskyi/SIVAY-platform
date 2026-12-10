@@ -22,26 +22,43 @@ const INITIAL_PASSWORD_VALUES = {
 
 const FIELD_INPUT_CLASS = `${INPUT_CLASS} focus:outline-none focus:ring-2 focus:ring-brand/20`;
 
-function ProfileNotice({ children }) {
+function FormStatusBanner({ status }) {
+  if (!status?.message) return null;
+  const isError = status.type === 'error';
   return (
-    <div className="flex items-start gap-2.5 rounded-2xl border border-[#bbf7d0] bg-brand-tint px-4 py-3 text-[13.5px] leading-[1.5] text-brand-darkest">
-      <Icon name="info" size={18} className="mt-0.5 shrink-0 text-brand-dark" />
-      <p className="m-0">{children}</p>
+    <div
+      role={isError ? 'alert' : 'status'}
+      className={
+        isError
+          ? 'flex items-start gap-2.5 rounded-2xl border border-[#f3c9c5] bg-danger-soft px-4 py-3 text-[13.5px] leading-[1.5] text-danger'
+          : 'flex items-start gap-2.5 rounded-2xl border border-[#bbf7d0] bg-brand-tint px-4 py-3 text-[13.5px] leading-[1.5] text-brand-darkest'
+      }
+    >
+      <Icon
+        name={isError ? 'info' : 'check-circle'}
+        size={18}
+        className={`mt-0.5 shrink-0 ${isError ? 'text-danger' : 'text-brand-dark'}`}
+      />
+      <p className="m-0">{status.message}</p>
     </div>
   );
 }
 
 export default function Profile() {
-  const { user, isAuthenticated, isLoading, refreshUser, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, refreshUser, updateProfile, changePassword, logout } = useAuth();
   const { openAuth } = useAuthModal();
   const { showNotice } = useNotice();
 
   const [draftProfile, setDraftProfile] = useState(null);
   const [profileErrors, setProfileErrors] = useState({});
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileStatus, setProfileStatus] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const [passwordValues, setPasswordValues] = useState(INITIAL_PASSWORD_VALUES);
   const [passwordErrors, setPasswordErrors] = useState({});
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordStatus, setPasswordStatus] = useState(null);
   const [showPasswords, setShowPasswords] = useState({
     current: false,
     next: false,
@@ -84,6 +101,9 @@ export default function Profile() {
       [field]: event.target.value,
     };
     setDraftProfile(nextValues);
+    if (profileStatus) {
+      setProfileStatus(null);
+    }
     if (profileErrors[field]) {
       const nextErrors = validateProfileForm(nextValues);
       setProfileErrors((prev) => ({ ...prev, [field]: nextErrors[field] || '' }));
@@ -93,12 +113,39 @@ export default function Profile() {
   const handleResetProfileForm = () => {
     setDraftProfile(null);
     setProfileErrors({});
+    setProfileStatus(null);
   };
 
-  const handleProfileSubmit = (event) => {
+  const handleProfileSubmit = async (event) => {
     event.preventDefault();
     const errors = validateProfileForm(profileValues);
     setProfileErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setProfileStatus(null);
+      return;
+    }
+
+    setProfileSaving(true);
+    setProfileStatus(null);
+    try {
+      const result = await updateProfile(profileValues);
+      if (result.ok) {
+        setDraftProfile(null);
+        setProfileErrors({});
+        setProfileStatus({
+          type: 'success',
+          message: 'Особисті дані успішно оновлено.',
+        });
+        showNotice('Дані профілю збережено.');
+      } else {
+        setProfileStatus({
+          type: 'error',
+          message: result.message || 'Не вдалося зберегти зміни профілю.',
+        });
+      }
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const handlePasswordChange = (field) => (event) => {
@@ -107,16 +154,49 @@ export default function Profile() {
       [field]: event.target.value,
     };
     setPasswordValues(nextValues);
+    if (passwordStatus) {
+      setPasswordStatus(null);
+    }
     if (passwordErrors[field]) {
       const nextErrors = validatePasswordForm(nextValues);
       setPasswordErrors((prev) => ({ ...prev, [field]: nextErrors[field] || '' }));
     }
   };
 
-  const handlePasswordSubmit = (event) => {
+  const handlePasswordSubmit = async (event) => {
     event.preventDefault();
     const errors = validatePasswordForm(passwordValues);
     setPasswordErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setPasswordStatus(null);
+      return;
+    }
+
+    setPasswordSaving(true);
+    setPasswordStatus(null);
+    try {
+      const result = await changePassword({
+        currentPassword: passwordValues.currentPassword,
+        newPassword: passwordValues.newPassword,
+      });
+      if (result.ok) {
+        setPasswordValues(INITIAL_PASSWORD_VALUES);
+        setPasswordErrors({});
+        setShowPasswords({ current: false, next: false, confirm: false });
+        setPasswordStatus({
+          type: 'success',
+          message: result.message || 'Пароль успішно змінено.',
+        });
+        showNotice('Пароль успішно змінено.');
+      } else {
+        setPasswordStatus({
+          type: 'error',
+          message: result.message || 'Не вдалося змінити пароль.',
+        });
+      }
+    } finally {
+      setPasswordSaving(false);
+    }
   };
 
   const togglePasswordVisibility = (key) => {
@@ -232,11 +312,11 @@ export default function Profile() {
             </button>
           </div>
 
-          <div className="mb-5">
-            <ProfileNotice>
-              Редагування профілю тимчасово недоступне — очікується підтримка збереження змін на сервері.
-            </ProfileNotice>
-          </div>
+          {profileStatus && (
+            <div className="mb-5">
+              <FormStatusBanner status={profileStatus} />
+            </div>
+          )}
 
           <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4" noValidate>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -331,11 +411,10 @@ export default function Profile() {
               <Button
                 type="submit"
                 size="sm"
-                disabled
+                disabled={profileSaving}
                 className="w-full disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                title="Збереження стане доступним після додавання підтримки на сервері"
               >
-                Зберегти зміни
+                {profileSaving ? 'Збереження…' : 'Зберегти зміни'}
               </Button>
             </div>
           </form>
@@ -354,11 +433,11 @@ export default function Profile() {
             </div>
           </div>
 
-          <div className="mb-5">
-            <ProfileNotice>
-              Зміна пароля тимчасово недоступна — очікується підтримка цієї дії на сервері.
-            </ProfileNotice>
-          </div>
+          {passwordStatus && (
+            <div className="mb-5">
+              <FormStatusBanner status={passwordStatus} />
+            </div>
+          )}
 
           <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4" noValidate>
             <div className="flex flex-col gap-1.5">
@@ -455,11 +534,10 @@ export default function Profile() {
               <Button
                 type="submit"
                 size="sm"
-                disabled
+                disabled={passwordSaving}
                 className="w-full disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                title="Зміна пароля стане доступною після додавання підтримки на сервері"
               >
-                Змінити пароль
+                {passwordSaving ? 'Зміна пароля…' : 'Змінити пароль'}
               </Button>
             </div>
           </form>
