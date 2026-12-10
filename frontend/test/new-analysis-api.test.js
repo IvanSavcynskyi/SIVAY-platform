@@ -757,7 +757,12 @@ test('14. analysesApi: submitAnalysisRequest preserves analysis_id and /api/v1/a
   const requests = [];
 
   globalThis.fetch = async (url, options = {}) => {
-    requests.push({ url, method: options.method || 'GET', auth: options.headers?.Authorization });
+    requests.push({
+      url,
+      method: options.method || 'GET',
+      auth: options.headers?.Authorization,
+      contentType: options.headers?.['Content-Type'],
+    });
     if (url.startsWith('/api/v1/crops/')) {
       return {
         ok: true,
@@ -852,6 +857,9 @@ test('14. analysesApi: submitAnalysisRequest preserves analysis_id and /api/v1/a
   const detail = await getAnalysisDetail(321);
   assert.equal(detail.analysis_id, 321);
   assert.equal(detail.field_name, 'Південне поле');
+
+  const recReq = requests.find((r) => r.url === '/api/v1/plots/901/recommendations');
+  assert.equal(recReq?.contentType, 'application/json');
 
   await assert.rejects(() => getAnalysisDetail('abc'), /коректним числовим ідентифікатором/);
 });
