@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Button from '../../components/Button/Button';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
-import { getLatestAnalysisResult } from '../../services/analysisApi';
+import { getAnalysisDetail, getLatestAnalysisResult } from '../../services/analysisApi';
 import { formatHa } from '../../utils/format';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import { DEMO_SCENARIOS, getDemoScenario } from './lib/demoResults';
@@ -20,11 +20,59 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const [scenarioId, setScenarioId] = useState('ok');
   const [selectedPlotId, setSelectedPlotId] = useState(null);
   const [selectedCropId, setSelectedCropId] = useState(null);
+  const [detailsById, setDetailsById] = useState({});
+  const [detailErrorsById, setDetailErrorsById] = useState({});
+
+  const isNumericAnalysisId =
+    mode !== 'demo' &&
+    analysisId != null &&
+    /^\d+$/.test(String(analysisId).trim()) &&
+    Number(analysisId) > 0;
 
   const sessionEnvelope = useMemo(() => {
     if (mode === 'demo') return null;
     return getLatestAnalysisResult(analysisId);
   }, [mode, analysisId]);
+
+  const sessionResolved = useMemo(() => {
+    if (mode === 'demo' || !sessionEnvelope) return null;
+    return resolveSessionAnalysis(sessionEnvelope, selectedPlotId, detailsById);
+  }, [mode, sessionEnvelope, selectedPlotId, detailsById]);
+
+  const targetDetailId = useMemo(() => {
+    if (mode === 'demo') return null;
+    if (sessionResolved?.found) {
+      const plotAnalysisId = Number(sessionResolved.activePlot?.analysisId);
+      return Number.isInteger(plotAnalysisId) && plotAnalysisId > 0 ? plotAnalysisId : null;
+    }
+    return isNumericAnalysisId ? Number(analysisId) : null;
+  }, [mode, sessionResolved, isNumericAnalysisId, analysisId]);
+
+  useEffect(() => {
+    if (!targetDetailId) return undefined;
+    const key = String(targetDetailId);
+    if (detailsById[key] || detailErrorsById[key]) return undefined;
+
+    let cancelled = false;
+    getAnalysisDetail(targetDetailId)
+      .then((detail) => {
+        if (!cancelled && detail) {
+          setDetailsById((prev) => ({ ...prev, [key]: detail }));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDetailErrorsById((prev) => ({
+            ...prev,
+            [key]: err?.message || 'Не вдалося завантажити деталі аналізу.',
+          }));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetDetailId, detailsById, detailErrorsById]);
 
   const resolved = useMemo(() => {
     if (mode === 'demo') {
@@ -37,8 +85,67 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
         data: normalizeAnalysis(scenario.response, scenario.analysisDetail, scenario.context),
       };
     }
-    return resolveSessionAnalysis(sessionEnvelope, selectedPlotId);
-  }, [mode, scenarioId, sessionEnvelope, selectedPlotId]);
+
+    if (sessionResolved?.found) {
+      return sessionResolved;
+    }
+
+    if (isNumericAnalysisId) {
+      const key = String(Number(analysisId));
+      const directDetail = detailsById[key];
+      const directError = detailErrorsById[key];
+
+      if (directDetail) {
+        const fieldName = directDetail.plot_label
+          ? directDetail.field_name
+            ? `${directDetail.field_name} · Ділянка ${directDetail.plot_label}`
+            : `Ділянка ${directDetail.plot_label}`
+          : directDetail.field_name;
+        return {
+          found: true,
+          plotResults: [],
+          activePlot: null,
+          failedPlots: [],
+          data: normalizeAnalysis(directDetail, directDetail, {
+            fieldId: directDetail.field_id,
+            fieldName,
+            areaHa: directDetail.area_ha,
+            harvestYear: directDetail.harvest_year,
+          }),
+        };
+      }
+
+      if (directError) {
+        return {
+          found: false,
+          plotResults: [],
+          activePlot: null,
+          failedPlots: [],
+          data: normalizeAnalysis(null, null, { errorMessage: directError }),
+        };
+      }
+
+      return {
+        found: true,
+        plotResults: [],
+        activePlot: null,
+        failedPlots: [],
+        data: normalizeAnalysis(null, null, { state: 'loading' }),
+      };
+    }
+
+    return resolveSessionAnalysis(sessionEnvelope, selectedPlotId, detailsById);
+  }, [
+    mode,
+    scenarioId,
+    sessionResolved,
+    isNumericAnalysisId,
+    analysisId,
+    detailsById,
+    detailErrorsById,
+    sessionEnvelope,
+    selectedPlotId,
+  ]);
 
   const { found, plotResults, activePlot, failedPlots, data } = resolved;
 
