@@ -76,3 +76,73 @@ async def test_get_me_unauthenticated(async_client: AsyncClient):
     """GET /me без токена повертає 401."""
     response = await async_client.get("/api/v1/auth/me")
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_patch_me_profile_and_email_conflict(
+    async_client: AsyncClient, auth_headers: dict
+):
+    """PATCH /auth/me оновлює профіль та повертає 409 при спробі зайняти чужий email."""
+    await async_client.post(
+        "/api/v1/auth/register",
+        json={"email": "taken@sivay.com", "password": "strongpass1"},
+    )
+
+    update_resp = await async_client.patch(
+        "/api/v1/auth/me",
+        json={
+            "first_name": "Олександр",
+            "last_name": "Коваленко",
+            "phone_number": "+380991234567",
+            "date_of_birth": "1995-05-12",
+        },
+        headers=auth_headers,
+    )
+    assert update_resp.status_code == 200, update_resp.text
+    updated = update_resp.json()
+    assert updated["first_name"] == "Олександр"
+    assert updated["last_name"] == "Коваленко"
+    assert updated["phone_number"] == "+380991234567"
+    assert updated["date_of_birth"] == "1995-05-12"
+
+    conflict_resp = await async_client.patch(
+        "/api/v1/auth/me",
+        json={"email": "taken@sivay.com"},
+        headers=auth_headers,
+    )
+    assert conflict_resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_change_password_success_and_wrong_current(
+    async_client: AsyncClient, auth_headers: dict
+):
+    """POST /auth/change-password: 400 на невірний старий пароль, 200 і успішний логін з новим."""
+    wrong_resp = await async_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "wrongoldpassword", "new_password": "newstrongpass99"},
+        headers=auth_headers,
+    )
+    assert wrong_resp.status_code == 400
+
+    ok_resp = await async_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "securepass123", "new_password": "newstrongpass99"},
+        headers=auth_headers,
+    )
+    assert ok_resp.status_code == 200
+
+    # Старий пароль більше не працює
+    old_login = await async_client.post(
+        "/api/v1/auth/login",
+        data={"username": "testuser@sivay.com", "password": "securepass123"},
+    )
+    assert old_login.status_code == 401
+
+    # Новий пароль працює
+    new_login = await async_client.post(
+        "/api/v1/auth/login",
+        data={"username": "testuser@sivay.com", "password": "newstrongpass99"},
+    )
+    assert new_login.status_code == 200
+    assert "access_token" in new_login.json()

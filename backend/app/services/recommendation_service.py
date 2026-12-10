@@ -1,3 +1,4 @@
+import datetime
 import json
 from collections.abc import Sequence
 from typing import Any
@@ -10,11 +11,14 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.crud.crud_analysis import create_analysis
 from app.crud.crud_field import get_field
 from app.crud.crud_market_product import get_latest_market_prices
 from app.crud.crud_plot_history import get_history_with_crops_by_plot_id
+from app.models.analysis import Analysis
 from app.models.plot import Plot
 from app.models.plot_history import PlotHistory
+from app.schemas.analysis import AnalysisDetailResponse
 from app.schemas.recommendation import (
     MLCropHistoryItemSchema,
     MLFieldSchema,
@@ -177,27 +181,33 @@ def apply_market_prices_fallback(
     return ml_response
 
 
-async def call_ml_recommendations_api(
-    ml_request: MLRecommendationRequest,
+async def _send_ml_request(
+    method: str,
+    path: str,
     *,
+    json_payload: dict[str, Any] | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> MLRecommendationResponse:
-    """Асинхронно відправляє запит на ML-сервіс з Bearer-токеном та обробляє помилки."""
-    endpoint = f"{settings.MODEL_API_URL.rstrip('/')}/recommendations"
-    payload = ml_request.model_dump(mode="json", exclude_none=True)
+    """Спільний HTTP-транспорт до ML-сервісу з Bearer-авторизацією та обробкою помилок."""
+    endpoint = f"{settings.MODEL_API_URL.rstrip('/')}{path}"
     headers = {"Authorization": f"Bearer {settings.SIVAY_API_KEY}"}
 
-    async def _send(client: httpx.AsyncClient) -> httpx.Response:
-        return await client.post(endpoint, json=payload, headers=headers)
+    async def _dispatch(client: httpx.AsyncClient) -> httpx.Response:
+        return await client.request(
+            method,
+            endpoint,
+            json=json_payload,
+            headers=headers,
+        )
 
     try:
         if http_client is not None:
-            response = await _send(http_client)
+            response = await _dispatch(http_client)
         else:
             async with httpx.AsyncClient(
                 timeout=settings.MODEL_API_TIMEOUT_SECONDS
             ) as client:
-                response = await _send(client)
+                response = await _dispatch(client)
 
         response.raise_for_status()
         response_data = response.json()
@@ -224,14 +234,56 @@ async def call_ml_recommendations_api(
         ) from exc
 
 
+async def call_ml_recommendations_api(
+    ml_request: MLRecommendationRequest,
+    *,
+    http_client: httpx.AsyncClient | None = None,
+) -> MLRecommendationResponse:
+    """Асинхронно відправляє POST-запит на ML-сервіс для генерації рекомендацій."""
+    payload = ml_request.model_dump(mode="json", exclude_none=True)
+    return await _send_ml_request(
+        "POST",
+        "/recommendations",
+        json_payload=payload,
+        http_client=http_client,
+    )
+
+
+async def fetch_ml_recommendation_by_id(
+    recommendation_id: str,
+    *,
+    http_client: httpx.AsyncClient | None = None,
+) -> MLRecommendationResponse:
+    """Отримує збережені деталі рекомендації з ML-сервісу за recommendation_id."""
+    return await _send_ml_request(
+        "GET",
+        f"/recommendations/{recommendation_id}",
+        http_client=http_client,
+    )
+
+
+def _resolve_as_of_date(
+    ml_as_of_date: datetime.date | str | None, fallback: datetime.date
+) -> datetime.date:
+    if isinstance(ml_as_of_date, datetime.date):
+        return ml_as_of_date
+    if isinstance(ml_as_of_date, str):
+        try:
+            return datetime.date.fromisoformat(ml_as_of_date)
+        except ValueError:
+            pass
+    return fallback
+
+
 async def get_plot_recommendations(
     db: AsyncSession,
     *,
     plot: Plot,
+    user_id: int,
     request_in: RecommendationRequest,
     http_client: httpx.AsyncClient | None = None,
 ) -> RecommendationResponse:
-    """Отримує історію ділянки, ціни парсера, звертається до ML-моделі та повертає відповідь."""
+    """Отримує історію ділянки, ціни парсера, звертається до ML-моделі та зберігає запуск у БД."""
     history_records = await get_history_with_crops_by_plot_id(db, plot_id=plot.id)
     field = await get_field(db, field_id=plot.field_id)
     market_prices = await get_latest_market_prices(
@@ -256,8 +308,53 @@ async def get_plot_recommendations(
     )
     ml_response = apply_market_prices_fallback(ml_response, market_prices)
 
+    analysis = await create_analysis(
+        db,
+        user_id=user_id,
+        field_id=plot.field_id,
+        plot_id=plot.id,
+        recommendation_id=ml_response.recommendation_id,
+        snapshot_id=ml_response.snapshot_id,
+        status=ml_response.status,
+        harvest_year=request_in.target_season.harvest_year,
+        as_of_date=_resolve_as_of_date(ml_response.as_of_date, request_in.as_of_date),
+    )
+
     return RecommendationResponse(
+        analysis_id=analysis.id,
         plot_id=plot.id,
         field_id=plot.field_id,
+        **ml_response.model_dump(),
+    )
+
+
+async def get_analysis_detail(
+    db: AsyncSession,
+    *,
+    analysis: Analysis,
+    http_client: httpx.AsyncClient | None = None,
+) -> AnalysisDetailResponse:
+    """Завантажує повні деталі рекомендації з ML-сервісу та збагачує цінами парсера."""
+    if not analysis.recommendation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Для цього аналізу відсутній ідентифікатор рекомендації ML-сервісу",
+        )
+
+    ml_response = await fetch_ml_recommendation_by_id(
+        analysis.recommendation_id, http_client=http_client
+    )
+    region = analysis.field.region if analysis.field else None
+    market_prices = await get_latest_market_prices(db, region=region)
+    ml_response = apply_market_prices_fallback(ml_response, market_prices)
+
+    return AnalysisDetailResponse(
+        analysis_id=analysis.id,
+        field_id=analysis.field_id,
+        plot_id=analysis.plot_id,
+        field_name=analysis.field.name if analysis.field else None,
+        plot_label=analysis.plot.label if analysis.plot else None,
+        harvest_year=analysis.harvest_year,
+        created_at=analysis.created_at,
         **ml_response.model_dump(),
     )

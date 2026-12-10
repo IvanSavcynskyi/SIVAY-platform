@@ -160,5 +160,6 @@ class MLRecommendationResponse(BaseModel):
 class RecommendationResponse(MLRecommendationResponse):
     """Відформатована відповідь рекомендацій для фронтенду."""
 
+    analysis_id: int
     plot_id: int
     field_id: int

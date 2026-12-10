@@ -31,6 +31,7 @@ async def request_plot_recommendations(
     return await get_plot_recommendations(
         db=db,
         plot=plot,
+        user_id=current_user.id,
         request_in=request_in,
         http_client=http_client,
     )

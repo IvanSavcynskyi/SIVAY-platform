@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.endpoints.analyses import router as analyses_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.crops import router as crops_router
 from app.api.v1.endpoints.fields import router as fields_router
@@ -15,5 +16,6 @@ api_router.include_router(fields_router, prefix="/fields", tags=["Fields"])
 api_router.include_router(plots_router, prefix="/fields/{field_id}/plots", tags=["Plots"])
 api_router.include_router(plot_history_router, prefix="/plots/{plot_id}/history", tags=["Plot History"])
 api_router.include_router(recommendations_router, prefix="/plots/{plot_id}", tags=["Recommendations"])
+api_router.include_router(analyses_router, prefix="/analyses", tags=["Analyses"])
 api_router.include_router(crops_router, prefix="/crops", tags=["Crops"])
 api_router.include_router(market_products_router, prefix="/market-products", tags=["Market Products"])

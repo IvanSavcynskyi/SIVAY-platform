@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_ml_http_client
 from app.core.config import settings
 from app.main import app as fastapi_app
+from app.models.analysis import Analysis
 from app.models.crop import Crop
 from app.models.market_product import MarketProduct
 
@@ -248,6 +249,7 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
 
     # Перевіряємо, що ціна парсера підставилась у відповідь фронтенду там, де модель повернула null
     data = response.json()
+    assert isinstance(data["analysis_id"], int)
     assert data["plot_id"] == plot_id
     assert data["field_id"] == field_id
     assert data["status"] == "ok"
@@ -255,6 +257,16 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
     assert econ["price_uah_t"] == 7250.0
     assert econ["price_date"] == "2026-10-20"
     assert econ["revenue_uah_field"] == 72500.0
+
+    # Перевіряємо, що запис аналізу збережено в БД (analyses)
+    saved_analysis = await db_session.get(Analysis, data["analysis_id"])
+    assert saved_analysis is not None
+    assert saved_analysis.field_id == field_id
+    assert saved_analysis.plot_id == plot_id
+    assert saved_analysis.recommendation_id == SAMPLE_ML_RESPONSE["recommendation_id"]
+    assert saved_analysis.snapshot_id == SAMPLE_ML_RESPONSE["snapshot_id"]
+    assert saved_analysis.status == "ok"
+    assert saved_analysis.harvest_year == 2027
 
 
 @pytest.mark.asyncio

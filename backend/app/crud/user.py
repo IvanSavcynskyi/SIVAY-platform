@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_password_hash, verify_password
 from app.models.user import User
-from app.schemas.user import UserCreate
+from app.schemas.user import UserCreate, UserUpdate
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
@@ -44,3 +44,28 @@ async def authenticate_user(
     if not verify_password(password, user.password_hash):
         return None
     return user
+
+
+async def update_user(
+    db: AsyncSession, *, db_user: User, user_in: UserUpdate
+) -> User:
+    """Частково оновлює дані профілю користувача."""
+    update_data = user_in.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_user, field, value)
+
+    db.add(db_user)
+    await db.commit()
+    await db.refresh(db_user)
+    return db_user
+
+
+async def change_user_password(
+    db: AsyncSession, *, db_user: User, new_password: str
+) -> User:
+    """Оновлює хеш пароля користувача."""
+    db_user.password_hash = get_password_hash(new_password)
+    db.add(db_user)
+    await db.commit()
+    await db.refresh(db_user)
+    return db_user
