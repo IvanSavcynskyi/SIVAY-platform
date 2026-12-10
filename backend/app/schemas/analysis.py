@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.recommendation import MLRecommendationResponse
 
@@ -49,3 +50,15 @@ class AnalysisDetailResponse(MLRecommendationResponse):
     plot_label: str | None = None
     harvest_year: int
     created_at: datetime
+
+    prepared_at: datetime | str | None = None
+    algorithm: str | None = None
+    area_ha: float | None = None
+    region: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    metric_dates: dict[str, Any] = Field(default_factory=dict)
+    weather: dict[str, Any] | Any = Field(default_factory=dict)
+    indices: dict[str, Any] = Field(default_factory=dict)
+    images: list[Any] | dict[str, Any] | None = None
+    issues: list[Any] = Field(default_factory=list)
+    source_errors: list[dict[str, Any]] = Field(default_factory=list)

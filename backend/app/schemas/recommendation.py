@@ -140,9 +140,13 @@ class RecommendationResultItemSchema(BaseModel):
     score: float | None = None
     score_explanation: str | None = None
     economics: RecommendationEconomicsSchema | None = None
+    gaez: dict[str, Any] | Any | None = None
+    sowing: dict[str, Any] | None = None
+    weighted: dict[str, Any] | Any | None = None
+    assessments: list[Any] | dict[str, Any] | Any | None = None
 
     model_config = ConfigDict(extra="allow")
-
+   
 
 class MLRecommendationResponse(BaseModel):
     """Сира схема відповіді від зовнішнього ML-сервісу."""
@@ -150,6 +154,7 @@ class MLRecommendationResponse(BaseModel):
     recommendation_id: str | None = None
     snapshot_id: str | None = None
     status: MLRecommendationStatus
+    verdict: str | None = None
     as_of_date: date | str | None = None
     demo: bool = False
     results: list[RecommendationResultItemSchema] = Field(default_factory=list)
@@ -160,11 +165,13 @@ class MLRecommendationResponse(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
+
+    
     @field_validator("results", "warnings", mode="before")
     @classmethod
     def coerce_none_to_list(cls, value: Any) -> Any:
-        return [] if value is None else value
-
+            return [] if value is None else value
+    
 
 class RecommendationResponse(MLRecommendationResponse):
     """Відформатована відповідь рекомендацій для фронтенду."""

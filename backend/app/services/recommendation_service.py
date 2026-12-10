@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 import logging
@@ -32,6 +33,7 @@ from app.schemas.recommendation import (
 )
 
 SUPPORTED_GEOMETRY_TYPES = {"Polygon", "MultiPolygon"}
+logger = logging.getLogger(__name__)
 
 logger = logging.getLogger(__name__)
 
@@ -219,14 +221,15 @@ def apply_market_prices_fallback(
     return ml_response
 
 
-async def _send_ml_request(
+async def _request_ml_json(
     method: str,
     path: str,
     *,
     json_payload: dict[str, Any] | None = None,
+    query_params: dict[str, Any] | None = None,
     http_client: httpx.AsyncClient | None = None,
-) -> MLRecommendationResponse:
-    """Спільний HTTP-транспорт до ML-сервісу з Bearer-авторизацією та обробкою помилок."""
+) -> dict[str, Any]:
+    """Виконує HTTP-запит до ML-сервісу з Bearer-авторизацією та повертає сирий JSON."""
     endpoint = f"{settings.MODEL_API_URL.rstrip('/')}{path}"
     headers = {"Authorization": f"Bearer {settings.SIVAY_API_KEY}"}
 
@@ -235,6 +238,7 @@ async def _send_ml_request(
             method,
             endpoint,
             json=json_payload,
+            params=query_params,
             headers=headers,
         )
 
@@ -248,8 +252,10 @@ async def _send_ml_request(
                 response = await _dispatch(client)
 
         response.raise_for_status()
-        response_data = response.json()
-        return MLRecommendationResponse.model_validate(response_data)
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("ML-сервіс повернув не JSON-об'єкт")
+        return data
     except httpx.TimeoutException as exc:
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
@@ -274,7 +280,30 @@ async def _send_ml_request(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Не вдалося з'єднатися з ML-сервісом рекомендацій",
         ) from exc
-    except (ValueError, ValidationError) as exc:
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Отримано некоректну відповідь від ML-сервісу рекомендацій",
+        ) from exc
+
+
+async def _send_ml_request(
+    method: str,
+    path: str,
+    *,
+    json_payload: dict[str, Any] | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> MLRecommendationResponse:
+    """Спільний HTTP-транспорт до ML-сервісу з валідацією MLRecommendationResponse."""
+    response_data = await _request_ml_json(
+        method,
+        path,
+        json_payload=json_payload,
+        http_client=http_client,
+    )
+    try:
+        return MLRecommendationResponse.model_validate(response_data)
+    except ValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Отримано некоректну відповідь від ML-сервісу рекомендацій",
@@ -307,6 +336,121 @@ async def fetch_ml_recommendation_by_id(
         f"/recommendations/{recommendation_id}",
         http_client=http_client,
     )
+
+
+async def fetch_ml_recommendation_analysis(
+    recommendation_id: str,
+    *,
+    http_client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Отримує погодні метрики, індекси, знімки, issues та декомпозицію бала з ML-сервісу."""
+    return await _request_ml_json(
+        "GET",
+        f"/recommendations/{recommendation_id}/analysis",
+        http_client=http_client,
+    )
+
+
+async def _fetch_optional_index_observations(
+    ml_field_id: str,
+    index_name: str,
+    *,
+    http_client: httpx.AsyncClient | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Отримує масив observations з GET /v1/fields/{field_id}/indices?index=...
+    Повертає [] при 404 (коли серія для поля не завантажувалась у ML-сервіс).
+    """
+    try:
+        payload = await _request_ml_json(
+            "GET",
+            f"/fields/{ml_field_id}/indices",
+            query_params={"index": index_name},
+            http_client=http_client,
+        )
+        observations = (payload.get("data") or {}).get("observations")
+        return observations if isinstance(observations, list) else []
+    except HTTPException as exc:
+        logger.debug(
+            "Індекси %s для field_id=%s недоступні (%s)",
+            index_name,
+            ml_field_id,
+            exc.detail,
+        )
+        return []
+
+
+def _normalize_indices(
+    raw_indices: Any,
+    observations_by_index: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Об'єднує зведення індексів із /analysis та масив observations (мінімум [])."""
+    normalized: dict[str, Any] = {}
+    if isinstance(raw_indices, dict):
+        for index_name, index_payload in raw_indices.items():
+            if isinstance(index_payload, dict):
+                item = dict(index_payload)
+                if not isinstance(item.get("observations"), list):
+                    item["observations"] = []
+                normalized[index_name] = item
+            else:
+                normalized[index_name] = index_payload
+
+    if observations_by_index:
+        for index_name, observations in observations_by_index.items():
+            if not observations:
+                continue
+            existing = normalized.get(index_name)
+            if isinstance(existing, dict):
+                if not existing.get("observations"):
+                    existing["observations"] = observations
+            elif existing is None:
+                normalized[index_name] = {"observations": observations}
+
+    return normalized
+
+
+def _merge_analysis_data(
+    ml_response: MLRecommendationResponse,
+    analysis_data: dict[str, Any] | None,
+    observations_by_index: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Об'єднує базову рекомендацію та дані з /analysis без перезапису economics."""
+    merged = ml_response.model_dump()
+    if not analysis_data:
+        if observations_by_index:
+            merged["indices"] = _normalize_indices({}, observations_by_index)
+        return merged
+
+    crop_map = {
+        str(crop["crop_id"]): crop
+        for crop in analysis_data.get("crops") or []
+        if isinstance(crop, dict) and crop.get("crop_id")
+    }
+
+    for item in merged.get("results", []):
+        crop_data = crop_map.get(item.get("crop_id", ""))
+        if not crop_data:
+            continue
+        for field_name in ("gaez", "sowing", "weighted", "assessments"):
+            if field_name in crop_data:
+                item[field_name] = crop_data[field_name]
+
+    merged["prepared_at"] = analysis_data.get("prepared_at")
+    merged["algorithm"] = analysis_data.get("algorithm")
+    merged["area_ha"] = analysis_data.get("area_ha")
+    merged["region"] = analysis_data.get("region")
+    merged["metrics"] = analysis_data.get("metrics") or {}
+    merged["metric_dates"] = analysis_data.get("metric_dates") or {}
+    merged["weather"] = analysis_data.get("weather") or {}
+    merged["indices"] = _normalize_indices(
+        analysis_data.get("indices"), observations_by_index
+    )
+    merged["images"] = analysis_data.get("images")
+    merged["issues"] = analysis_data.get("issues") or []
+    merged["source_errors"] = analysis_data.get("source_errors") or []
+
+    return merged
 
 
 def _resolve_as_of_date(
@@ -381,19 +525,63 @@ async def get_analysis_detail(
     analysis: Analysis,
     http_client: httpx.AsyncClient | None = None,
 ) -> AnalysisDetailResponse:
-    """Завантажує повні деталі рекомендації з ML-сервісу та збагачує цінами парсера."""
+    """Завантажує рекомендацію та /analysis з ML-сервісу й збагачує цінами парсера."""
     if not analysis.recommendation_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Для цього аналізу відсутній ідентифікатор рекомендації ML-сервісу",
         )
 
-    ml_response = await fetch_ml_recommendation_by_id(
-        analysis.recommendation_id, http_client=http_client
+    ml_response, analysis_result = await asyncio.gather(
+        fetch_ml_recommendation_by_id(
+            analysis.recommendation_id, http_client=http_client
+        ),
+        fetch_ml_recommendation_analysis(
+            analysis.recommendation_id, http_client=http_client
+        ),
+        return_exceptions=True,
     )
+
+    if isinstance(ml_response, BaseException):
+        raise ml_response
+
+    if isinstance(analysis_result, Exception):
+        logger.warning(
+            "Не вдалося отримати /analysis для recommendation_id=%s: %s",
+            analysis.recommendation_id,
+            analysis_result,
+        )
+        analysis_data: dict[str, Any] | None = None
+    elif isinstance(analysis_result, BaseException):
+        raise analysis_result
+    else:
+        analysis_data = analysis_result
+
+    ml_field_id = (
+        (analysis_data or {}).get("field", {}).get("field_id")
+        if isinstance((analysis_data or {}).get("field"), dict)
+        else None
+    ) or (str(analysis.plot_id) if analysis.plot_id is not None else None)
+
+    observations_by_index: dict[str, list[dict[str, Any]]] | None = None
+    if ml_field_id:
+        ndvi_obs, ndmi_obs = await asyncio.gather(
+            _fetch_optional_index_observations(
+                ml_field_id, "NDVI", http_client=http_client
+            ),
+            _fetch_optional_index_observations(
+                ml_field_id, "NDMI", http_client=http_client
+            ),
+        )
+        observations_by_index = {"NDVI": ndvi_obs, "NDMI": ndmi_obs}
+
     region = analysis.field.region if analysis.field else None
     market_prices = await get_latest_market_prices(db, region=region)
     ml_response = apply_market_prices_fallback(ml_response, market_prices)
+
+    merged_payload = _merge_analysis_data(
+        ml_response, analysis_data, observations_by_index
+    )
 
     return AnalysisDetailResponse(
         analysis_id=analysis.id,
@@ -403,5 +591,5 @@ async def get_analysis_detail(
         plot_label=analysis.plot.label if analysis.plot else None,
         harvest_year=analysis.harvest_year,
         created_at=analysis.created_at,
-        **ml_response.model_dump(),
+        **merged_payload,
     )

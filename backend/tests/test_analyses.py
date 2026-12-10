@@ -209,18 +209,54 @@ async def test_get_analysis_detail_calls_ml_and_enriches_prices(
     )
     await db_session.commit()
 
-    captured: dict = {}
+    captured: list[dict[str, str | None]] = []
 
     def detail_handler(request: httpx.Request) -> httpx.Response:
-        captured["method"] = request.method
-        captured["url"] = str(request.url)
-        captured["auth"] = request.headers.get("Authorization")
+        captured.append(
+            {
+                "method": request.method,
+                "url": str(request.url),
+                "auth": request.headers.get("Authorization"),
+            }
+        )
+        if request.url.path.endswith("/analysis"):
+            return httpx.Response(
+                200,
+                json={
+                    "recommendation_id": "rec_detail_abc",
+                    "snapshot_id": "snap_test_456",
+                    "metrics": {"precip_mm": 420.5},
+                    "metric_dates": {"precip_mm": "2026-10-21"},
+                    "weather": {"temp_c": 12.4},
+                    "indices": {
+                        "NDVI": {"status": "unavailable", "coverage": 0.12}
+                    },
+                    "images": [{"image_id": "img_1", "coverage": 0.1}],
+                    "issues": ["insufficient_coverage_for_ndvi"],
+                    "source_errors": [],
+                    "crops": [
+                        {
+                            "crop_id": "oat",
+                            "gaez": {"suitability": 0.78},
+                            "sowing": {"date": "2027-04-10"},
+                            "weighted": {"total": 0.81},
+                            "assessments": [{"rule_id": "moisture", "outcome": "pass"}],
+                            "economics": {"price": {"base": 5000.0}},
+                        }
+                    ],
+                },
+            )
+
+        if request.url.path.endswith("/indices"):
+            return httpx.Response(404, json={"detail": {"code": "FIELD_SOURCE_NOT_FOUND"}})
+
         return httpx.Response(
             200,
             json={
                 "recommendation_id": "rec_detail_abc",
                 "snapshot_id": "snap_test_456",
                 "status": "ok",
+                "verdict": "Найвища позиція в рейтингу — Овес.",
                 "as_of_date": "2026-10-21",
                 "demo": False,
                 "results": [
@@ -241,15 +277,27 @@ async def test_get_analysis_detail_calls_ml_and_enriches_prices(
         f"/api/v1/analyses/{analysis_id}/detail", headers=auth_headers
     )
     assert detail_resp.status_code == 200, detail_resp.text
-    assert captured["method"] == "GET"
-    assert captured["url"] == "https://model.sivay.tech/v1/recommendations/rec_detail_abc"
-    assert captured["auth"] == "Bearer detail-secret-key"
+    urls = {item["url"] for item in captured}
+    assert "https://model.sivay.tech/v1/recommendations/rec_detail_abc" in urls
+    assert "https://model.sivay.tech/v1/recommendations/rec_detail_abc/analysis" in urls
+    assert all(item["auth"] == "Bearer detail-secret-key" for item in captured)
 
     body = detail_resp.json()
     assert body["analysis_id"] == analysis_id
+    assert body["verdict"] == "Найвища позиція в рейтингу — Овес."
     assert body["results"][0]["economics"]["price_uah_t"] == 6800.25
-    assert body["results"][0]["economics"]["price_date"] == "2026-10-21"
 
+    assert body["results"][0]["economics"]["price_date"] == "2026-10-21"
+    assert body["results"][0]["gaez"] == {"suitability": 0.78}
+    assert body["results"][0]["sowing"] == {"date": "2027-04-10"}
+    assert body["results"][0]["weighted"] == {"total": 0.81}
+    assert body["results"][0]["assessments"] == [{"rule_id": "moisture", "outcome": "pass"}]
+    assert body["metrics"] == {"precip_mm": 420.5}
+    assert body["metric_dates"] == {"precip_mm": "2026-10-21"}
+    assert body["weather"] == {"temp_c": 12.4}
+    assert body["images"] == [{"image_id": "img_1", "coverage": 0.1}]
+    assert body["issues"] == ["insufficient_coverage_for_ndvi"]
+    assert body["indices"]["NDVI"]["observations"] == []
 
 @pytest.mark.asyncio
 async def test_get_analysis_not_found(async_client: AsyncClient, auth_headers: dict):
