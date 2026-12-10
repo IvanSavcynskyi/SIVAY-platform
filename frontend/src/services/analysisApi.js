@@ -515,7 +515,10 @@ export async function requestPlotRecommendations(plotId, recommendationRequest) 
 
   const response = await apiRequest(`/api/v1/plots/${Number(plotId)}/recommendations`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(recommendationRequest),
   });
 
