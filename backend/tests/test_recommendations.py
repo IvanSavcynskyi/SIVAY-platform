@@ -152,9 +152,9 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
                 company VARCHAR,
                 crop VARCHAR,
                 basis_type VARCHAR,
-                price_producer DOUBLE PRECISION,
-                price_intermediary DOUBLE PRECISION,
-                price_non_vat_payer DOUBLE PRECISION,
+                price_producer TEXT,
+                price_intermediary TEXT,
+                price_non_vat_payer TEXT,
                 region VARCHAR,
                 transport VARCHAR,
                 inserted_at TIMESTAMP
@@ -167,12 +167,14 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
             """
             INSERT INTO crop_agrotender (trade_date, crop, price_producer, price_non_vat_payer, region)
             VALUES
-                (:d_old, 'Овес продовольчий', 6100.0, 5900.0, 'Київська'),
-                (:d_new, 'Овес продовольчий', 7250.0, 7000.0, 'Полтавська')
+                (:d_old, 'Овес продовольчий', '6 100', '5 900', 'Київська'),
+                (:d_invalid, 'Овес продовольчий', '-', NULL, 'Полтавська'),
+                (:d_new, 'Овес продовольчий', '7 250,50', '7 000', 'Полтавська')
             """
         ),
         {
             "d_old": datetime.date(2026, 10, 10),
+            "d_invalid": datetime.date(2026, 10, 21),
             "d_new": datetime.date(2026, 10, 20),
         },
     )
@@ -243,7 +245,7 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
         {"season_year": 2024, "reason": "unknown"},
     ]
     assert ml_body["economics"]["market_prices"]["oat"] == {
-        "price_uah_t": 7250.0,
+        "price_uah_t": 7250.5,
         "price_date": "2026-10-20",
     }
 
@@ -254,9 +256,9 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
     assert data["field_id"] == field_id
     assert data["status"] == "ok"
     econ = data["results"][0]["economics"]
-    assert econ["price_uah_t"] == 7250.0
+    assert econ["price_uah_t"] == 7250.5
     assert econ["price_date"] == "2026-10-20"
-    assert econ["revenue_uah_field"] == 72500.0
+    assert econ["revenue_uah_field"] == 72505.0
 
     # Перевіряємо, що запис аналізу збережено в БД (analyses)
     saved_analysis = await db_session.get(Analysis, data["analysis_id"])

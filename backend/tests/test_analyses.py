@@ -191,9 +191,9 @@ async def test_get_analysis_detail_calls_ml_and_enriches_prices(
                 company VARCHAR,
                 crop VARCHAR,
                 basis_type VARCHAR,
-                price_producer DOUBLE PRECISION,
-                price_intermediary DOUBLE PRECISION,
-                price_non_vat_payer DOUBLE PRECISION,
+                price_producer TEXT,
+                price_intermediary TEXT,
+                price_non_vat_payer TEXT,
                 region VARCHAR,
                 transport VARCHAR,
                 inserted_at TIMESTAMP
@@ -203,7 +203,7 @@ async def test_get_analysis_detail_calls_ml_and_enriches_prices(
     )
     await db_session.execute(
         text(
-            "INSERT INTO crop_agrotender (trade_date, crop, price_producer, region) VALUES (:d, 'Овес', 6800.0, 'Полтавська')"
+            "INSERT INTO crop_agrotender (trade_date, crop, price_producer, price_non_vat_payer, region) VALUES (:d, 'Овес', '-', '6 800,25', 'Полтавська')"
         ),
         {"d": datetime.date(2026, 10, 21)},
     )
@@ -247,7 +247,7 @@ async def test_get_analysis_detail_calls_ml_and_enriches_prices(
 
     body = detail_resp.json()
     assert body["analysis_id"] == analysis_id
-    assert body["results"][0]["economics"]["price_uah_t"] == 6800.0
+    assert body["results"][0]["economics"]["price_uah_t"] == 6800.25
     assert body["results"][0]["economics"]["price_date"] == "2026-10-21"
 
 

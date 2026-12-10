@@ -8,6 +8,7 @@ os.environ.setdefault("SECRET_KEY", "ci-test-only")
 os.environ.setdefault("SIVAY_API_KEY", "ci-test-api-key")
 
 from app.core.config import settings
+from app.crud.crud_market_product import parse_parser_price
 from app.models.crop import Crop
 from app.models.plot import Plot
 from app.models.plot_history import PlotHistory
@@ -108,6 +109,17 @@ class RecommendationServiceTests(unittest.TestCase):
         self.assertEqual(enriched.results[0].economics.price_uah_t, 7000.0)
         self.assertEqual(enriched.results[0].economics.price_date, "2026-10-20")
         self.assertEqual(enriched.results[0].economics.revenue_uah_field, 35000.0)
+
+    def test_parse_parser_price_handles_text_formats(self):
+        self.assertEqual(parse_parser_price("10 500"), 10500.0)
+        self.assertEqual(parse_parser_price("10500,50"), 10500.5)
+        self.assertEqual(parse_parser_price("7\u00a0250,25"), 7250.25)
+        self.assertEqual(parse_parser_price(6800), 6800.0)
+        self.assertIsNone(parse_parser_price(None))
+        self.assertIsNone(parse_parser_price(""))
+        self.assertIsNone(parse_parser_price("   "))
+        self.assertIsNone(parse_parser_price("-"))
+        self.assertIsNone(parse_parser_price("н/д"))
 
 
 if __name__ == "__main__":

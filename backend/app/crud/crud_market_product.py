@@ -1,15 +1,15 @@
+import math
 from typing import Any, Sequence
 
 from sqlalchemy import (
     Column,
     Date,
-    Float,
     Integer,
     MetaData,
     String,
     Table,
+    Text,
     Time,
-    func,
     select,
     text,
 )
@@ -29,12 +29,39 @@ crop_agrotender_table = Table(
     Column("company", String),
     Column("crop", String),
     Column("basis_type", String),
-    Column("price_producer", Float),
-    Column("price_intermediary", Float),
-    Column("price_non_vat_payer", Float),
+    Column("price_producer", Text),
+    Column("price_intermediary", Text),
+    Column("price_non_vat_payer", Text),
     Column("region", String),
     Column("transport", String),
 )
+
+
+def parse_parser_price(raw_value: Any) -> float | None:
+    """Безпечно парсить текстову або числову ціну з crop_agrotender у float."""
+    if raw_value is None or isinstance(raw_value, bool):
+        return None
+
+    if isinstance(raw_value, (int, float)):
+        numeric = float(raw_value)
+        return numeric if math.isfinite(numeric) else None
+
+    cleaned = (
+        str(raw_value)
+        .strip()
+        .replace("\u00a0", "")
+        .replace(" ", "")
+        .replace(",", ".")
+    )
+    if not cleaned:
+        return None
+
+    try:
+        numeric = float(cleaned)
+    except ValueError:
+        return None
+
+    return numeric if math.isfinite(numeric) else None
 
 
 async def get_market_products(
@@ -82,18 +109,14 @@ async def get_latest_market_prices(
     if table_check.scalar() is None:
         return {}
 
-    effective_price = func.coalesce(
-        crop_agrotender_table.c.price_producer,
-        crop_agrotender_table.c.price_non_vat_payer,
-    )
-
     stmt = (
         select(
             Crop.code,
             Crop.name,
             crop_agrotender_table.c.trade_date,
             crop_agrotender_table.c.region,
-            effective_price.label("price_uah_t"),
+            crop_agrotender_table.c.price_producer,
+            crop_agrotender_table.c.price_non_vat_payer,
         )
         .select_from(
             crop_agrotender_table.join(
@@ -101,7 +124,6 @@ async def get_latest_market_prices(
                 MarketProduct.name == crop_agrotender_table.c.crop,
             ).join(Crop, Crop.id == MarketProduct.crop_id)
         )
-        .where(effective_price.is_not(None))
         .order_by(
             crop_agrotender_table.c.trade_date.desc(),
             crop_agrotender_table.c.trade_time.desc().nulls_last(),
@@ -116,13 +138,16 @@ async def get_latest_market_prices(
     regional_prices: dict[str, dict[str, Any]] = {}
     fallback_prices: dict[str, dict[str, Any]] = {}
 
-    for crop_code, crop_name, trade_date, row_region, price in rows:
+    for crop_code, crop_name, trade_date, row_region, raw_producer, raw_non_vat in rows:
         key = crop_code or crop_name
-        if not key or price is None:
+        parsed_price = parse_parser_price(raw_producer)
+        if parsed_price is None:
+            parsed_price = parse_parser_price(raw_non_vat)
+        if not key or parsed_price is None:
             continue
 
         entry = {
-            "price_uah_t": float(price),
+            "price_uah_t": parsed_price,
             "price_date": trade_date.isoformat() if trade_date else None,
         }
 
