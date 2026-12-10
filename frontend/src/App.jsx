@@ -10,6 +10,7 @@ import Terms from './pages/Terms/Terms';
 import Contacts from './pages/Contacts/Contacts';
 import Team from './pages/Team/Team';
 import Profile from './pages/Profile/Profile';
+import History from './pages/History/History';
 import NotFound from './pages/NotFound/NotFound';
 
 const normalize = (pathname) => pathname.replace(/\/+$/, '') || '/';
@@ -105,6 +106,14 @@ export default function App() {
     return (
       <PublicLayout activeLink="none">
         <Contacts />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath === '/history') {
+    return (
+      <PublicLayout activeLink="history">
+        <History />
       </PublicLayout>
     );
   }

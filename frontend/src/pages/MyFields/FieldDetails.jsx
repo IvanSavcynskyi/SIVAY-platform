@@ -8,10 +8,17 @@ import { useAuthModal } from '../../components/AuthModal/useAuthModal';
 import { useNotice } from '../../components/Notice/useNotice';
 import { useAuth } from '../../context/useAuth';
 import { navigate } from '../../router/navigation';
+import { listAnalyses } from '../../services/analysisApi';
 import { getCropName, listCrops } from '../../services/cropsApi';
 import { deleteField, getFieldWithPlots } from '../../services/fieldsApi';
 import { formatHa } from '../../utils/format';
 import { pathBounds } from '../../utils/geo';
+import { formatDateUk } from '../AnalysisResults/lib/normalizeAnalysis';
+import {
+  formatDateTimeUk,
+  getAnalysisStatusMeta,
+  STATUS_BADGE_CLASSES,
+} from '../History/lib/historyHelpers';
 import { withColors } from '../NewAnalysis/lib/plots';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import DeleteFieldModal from './components/DeleteFieldModal';
@@ -33,9 +40,15 @@ export default function FieldDetails({ fieldId }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
+  const [recentAnalyses, setRecentAnalyses] = useState([]);
+  const [analysesLoading, setAnalysesLoading] = useState(true);
+  const [analysesError, setAnalysesError] = useState('');
+
   const loadField = useCallback(() => {
     setLoading(true);
     setError('');
+    setAnalysesLoading(true);
+    setAnalysesError('');
     setReloadTick((t) => t + 1);
   }, []);
 
@@ -44,15 +57,33 @@ export default function FieldDetails({ fieldId }) {
       return undefined;
     }
     let cancelled = false;
+    const numericFieldId = Number(fieldId);
+    const canFetchAnalyses = Number.isInteger(numericFieldId) && numericFieldId > 0;
+
     Promise.all([
       getFieldWithPlots(fieldId),
       listCrops().catch(() => []),
+      canFetchAnalyses
+        ? listAnalyses({ fieldId: numericFieldId, limit: 5, offset: 0 })
+            .then((list) => ({ ok: true, list: Array.isArray(list) ? list : [] }))
+            .catch((err) => ({
+              ok: false,
+              message: err?.message || 'Не вдалося завантажити останні аналізи.',
+            }))
+        : Promise.resolve({ ok: true, list: [] }),
     ])
-      .then(([loadedField, loadedCrops]) => {
+      .then(([loadedField, loadedCrops, analysesResult]) => {
         if (!cancelled) {
           setField(loadedField);
           setCrops(Array.isArray(loadedCrops) ? loadedCrops : []);
           setError('');
+          if (analysesResult.ok) {
+            setRecentAnalyses(analysesResult.list);
+            setAnalysesError('');
+          } else {
+            setRecentAnalyses([]);
+            setAnalysesError(analysesResult.message);
+          }
         }
       })
       .catch((err) => {
@@ -61,7 +92,10 @@ export default function FieldDetails({ fieldId }) {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setAnalysesLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -327,6 +361,66 @@ export default function FieldDetails({ fieldId }) {
               </div>
             ))}
           </div>
+        )}
+      </section>
+
+      <section
+        className="mt-5 flex flex-col gap-4 rounded-3xl border border-border-soft bg-white p-5 shadow-[0_8px_10px_rgba(13,45,32,0.06)] md:p-6"
+        aria-labelledby="recent-analyses-heading"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="recent-analyses-heading" className="m-0 text-[20px] font-bold text-brand-text">
+            Останні аналізи
+          </h2>
+          <Button variant="secondary" size="sm" href={`/history?fieldId=${encodeURIComponent(field.id)}`}>
+            Уся історія поля
+          </Button>
+        </div>
+
+        {analysesLoading ? (
+          <div className="grid gap-3 md:grid-cols-2" aria-busy="true">
+            {[1, 2].map((n) => (
+              <div key={n} className="h-24 animate-pulse rounded-2xl border border-border-soft bg-surface-alt" />
+            ))}
+          </div>
+        ) : analysesError ? (
+          <InfoNote tone="error">{analysesError}</InfoNote>
+        ) : recentAnalyses.length === 0 ? (
+          <InfoNote tone="info">
+            Для цього поля ще не запускали аналізів. Натисніть «Новий аналіз», щоб отримати рекомендації культур.
+          </InfoNote>
+        ) : (
+          <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+            {recentAnalyses.map((analysis) => {
+              const statusInfo = getAnalysisStatusMeta(analysis.status);
+              const badgeClass = STATUS_BADGE_CLASSES[statusInfo.tone] || STATUS_BADGE_CLASSES.neutral;
+              return (
+                <li
+                  key={analysis.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-soft bg-surface-panel p-4"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[15px] font-bold text-brand-text">
+                        Аналіз #{analysis.id}
+                      </span>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${badgeClass}`}>
+                        {statusInfo.label}
+                      </span>
+                    </div>
+                    <p className="m-0 mt-1 text-[13px] text-muted">
+                      {formatDateTimeUk(analysis.created_at)} · Урожай {analysis.harvest_year}
+                      {analysis.plot_label ? ` · Ділянка ${analysis.plot_label}` : ''}
+                      {analysis.as_of_date ? ` · Оцінка ${formatDateUk(analysis.as_of_date)}` : ''}
+                    </p>
+                  </div>
+                  <Button variant="secondary" size="sm" href={`/analysis/results/${analysis.id}`}>
+                    Результати
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 

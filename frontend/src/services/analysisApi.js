@@ -631,8 +631,25 @@ export function saveAnalysisResultsToSession(result, context = {}) {
 export function getLatestAnalysisResult(analysisId = null) {
   try {
     if (typeof sessionStorage === 'undefined') return null;
-    const key = analysisId ? `${RESULTS_STORAGE_KEY}.${analysisId}` : RESULTS_STORAGE_KEY;
-    const raw = sessionStorage.getItem(key) || (analysisId ? sessionStorage.getItem(RESULTS_STORAGE_KEY) : null);
+    if (analysisId != null && analysisId !== '') {
+      const exactRaw = sessionStorage.getItem(`${RESULTS_STORAGE_KEY}.${analysisId}`);
+      if (exactRaw) return JSON.parse(exactRaw);
+
+      const latestRaw = sessionStorage.getItem(RESULTS_STORAGE_KEY);
+      if (!latestRaw) return null;
+      const parsed = JSON.parse(latestRaw);
+      const target = String(analysisId);
+      const res = parsed?.result;
+      const matchesLatest =
+        String(res?.id) === target ||
+        String(res?.analysis_id) === target ||
+        String(res?.recommendation_id) === target ||
+        (Array.isArray(res?.plotResults) &&
+          res.plotResults.some((pr) => String(pr?.analysisId) === target));
+      return matchesLatest ? parsed : null;
+    }
+
+    const raw = sessionStorage.getItem(RESULTS_STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
