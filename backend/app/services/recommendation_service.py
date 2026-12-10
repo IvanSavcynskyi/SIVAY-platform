@@ -1,5 +1,6 @@
 import datetime
 import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -31,6 +32,8 @@ from app.schemas.recommendation import (
 )
 
 SUPPORTED_GEOMETRY_TYPES = {"Polygon", "MultiPolygon"}
+
+logger = logging.getLogger(__name__)
 
 # Точний мапінг 19 культур БД у коди каталогу ML-моделі
 UKRAINIAN_CROP_TO_ML_CODE: dict[str, str] = {
@@ -77,15 +80,25 @@ def geometry_to_geojson(geom: Any) -> dict[str, Any]:
             f"Непідтримуваний тип геометрії '{geom_type}'. Очікується Polygon або MultiPolygon."
         )
 
-    return geojson
+    return {
+        "type": geom_type,
+        "coordinates": geojson["coordinates"],
+    }
 
 
-def map_crop_name_to_ml_code(crop_name: str, crop_code: str | None = None) -> str:
-    """Повертає код культури для ML-моделі (пріоритет: crop.code з БД -> мапінг -> назва)."""
+VALID_ML_CROP_CODES: set[str] = set(UKRAINIAN_CROP_TO_ML_CODE.values())
+
+
+def map_crop_name_to_ml_code(crop_name: str, crop_code: str | None = None) -> str | None:
+    """Повертає валідний код культури для ML-моделі або None, якщо код невідомий."""
     if crop_code and crop_code.strip():
         return crop_code.strip()
     normalized = crop_name.strip().lower()
-    return UKRAINIAN_CROP_TO_ML_CODE.get(normalized, crop_name.strip())
+    if normalized in UKRAINIAN_CROP_TO_ML_CODE:
+        return UKRAINIAN_CROP_TO_ML_CODE[normalized]
+    if normalized in VALID_ML_CROP_CODES:
+        return normalized
+    return None
 
 
 def split_history_and_gaps(
@@ -102,10 +115,23 @@ def split_history_and_gaps(
             )
             continue
 
+        ml_code = map_crop_name_to_ml_code(record.crop.name, record.crop.code)
+        if ml_code is None:
+            logger.warning(
+                "Культура id=%s name=%r не має коду ML-каталогу — передаємо рік %s у history_gaps",
+                record.crop_id,
+                record.crop.name,
+                record.year,
+            )
+            history_gaps.append(
+                MLHistoryGapItemSchema(season_year=record.year, reason="unknown")
+            )
+            continue
+
         crop_history.append(
             MLCropHistoryItemSchema(
-                crop=map_crop_name_to_ml_code(record.crop.name, record.crop.code),
-                year=record.year,
+                crop=ml_code,
+                season_year=record.year,
             )
         )
 
@@ -127,9 +153,21 @@ def build_ml_request(
         dict(request_in.economics) if request_in.economics is not None else None
     )
     if market_prices:
-        if economics_payload is None:
-            economics_payload = {}
-        economics_payload.setdefault("market_prices", market_prices)
+        contract_prices = [
+            {
+                "crop": crop_code,
+                "price": price_info["price_uah_t"],
+                "unit": "t",
+                "currency": "UAH",
+            }
+            for crop_code, price_info in market_prices.items()
+            if price_info.get("price_uah_t") and price_info["price_uah_t"] > 0
+        ]
+        if contract_prices:
+            if economics_payload is None:
+                economics_payload = {"currency": "UAH"}
+            economics_payload.setdefault("currency", "UAH")
+            economics_payload.setdefault("contract_prices", contract_prices)
 
     return MLRecommendationRequest(
         field=MLFieldSchema(
@@ -218,9 +256,18 @@ async def _send_ml_request(
             detail="Перевищено час очікування відповіді від ML-сервісу рекомендацій",
         ) from exc
     except httpx.HTTPStatusError as exc:
+        response_text = exc.response.text
+        logger.error(
+            "ML-сервіс повернув помилку HTTP %s на %s %s. Payload: %s | Response: %s",
+            exc.response.status_code,
+            method,
+            endpoint,
+            json.dumps(json_payload, ensure_ascii=False) if json_payload is not None else None,
+            response_text,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"ML-сервіс повернув помилку (HTTP {exc.response.status_code})",
+            detail=f"ML-сервіс повернув помилку (HTTP {exc.response.status_code}): {response_text}",
         ) from exc
     except httpx.RequestError as exc:
         raise HTTPException(

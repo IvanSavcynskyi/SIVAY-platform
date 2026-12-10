@@ -238,16 +238,15 @@ async def test_recommendations_success_with_bearer_codes_gaps_and_parser_prices(
     assert ml_body["field"]["crs"] == "EPSG:4326"
     assert ml_body["field"]["geometry"]["type"] == "Polygon"
     assert ml_body["crop_history"] == [
-        {"crop": "pea_dry", "year": 2025},
-        {"crop": "maize_grain", "year": 2026},
+        {"crop": "pea_dry", "season_year": 2025},
+        {"crop": "maize_grain", "season_year": 2026},
     ]
     assert ml_body["history_gaps"] == [
         {"season_year": 2024, "reason": "unknown"},
     ]
-    assert ml_body["economics"]["market_prices"]["oat"] == {
-        "price_uah_t": 7250.5,
-        "price_date": "2026-10-20",
-    }
+    assert ml_body["economics"]["contract_prices"] == [
+        {"crop": "oat", "price": 7250.5, "unit": "t", "currency": "UAH"}
+    ]
 
     # Перевіряємо, що ціна парсера підставилась у відповідь фронтенду там, де модель повернула null
     data = response.json()
@@ -448,11 +447,11 @@ async def test_recommendations_upstream_http_error_returns_502(
     async_client: AsyncClient,
     auth_headers: dict,
 ):
-    """HTTP 500/422 від ML-сервісу мапиться у 502 Bad Gateway."""
+    """HTTP 500/422 від ML-сервісу мапиться у 502 Bad Gateway із текстом помилки."""
     _, plot_id = await _create_field_and_plot(async_client, auth_headers)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, json={"detail": "Service unavailable"})
+        return httpx.Response(422, json={"detail": [{"loc": ["body", "economics"], "msg": "Extra inputs are not permitted"}]})
 
     _override_ml_client(handler)
 
@@ -462,6 +461,7 @@ async def test_recommendations_upstream_http_error_returns_502(
         headers=auth_headers,
     )
     assert response.status_code == 502
+    assert "Extra inputs are not permitted" in response.json()["detail"]
 
 
 @pytest.mark.asyncio

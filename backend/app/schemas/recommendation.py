@@ -82,7 +82,7 @@ class MLCropHistoryItemSchema(BaseModel):
     """Елемент історії посівів у контракті ML-моделі."""
 
     crop: str
-    year: int
+    season_year: int
 
 
 class MLHistoryGapItemSchema(BaseModel):
@@ -90,6 +90,15 @@ class MLHistoryGapItemSchema(BaseModel):
 
     season_year: int
     reason: str = "unknown"
+
+
+class MLContractPriceSchema(BaseModel):
+    """Контрактна/ринкова ціна культури у контракті EconomicsInput ML-моделі."""
+
+    crop: str
+    price: float = Field(..., gt=0)
+    unit: Literal["t", "kg", "bu"] = "t"
+    currency: str = "UAH"
 
 
 class MLRecommendationRequest(BaseModel):

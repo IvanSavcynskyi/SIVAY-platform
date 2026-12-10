@@ -73,20 +73,30 @@ class RecommendationServiceTests(unittest.TestCase):
             },
         )
         h_gap = PlotHistory(id=1, plot_id=42, crop_id=None, year=2024, crop=None)
+        h_unmapped = PlotHistory(id=3, plot_id=42, crop_id=99, year=2023, crop=Crop(id=99, name="Невідома культура", code=None))
         h_corn = PlotHistory(id=2, plot_id=42, crop_id=4, year=2025, crop=Crop(id=4, name="Кукурудза", code="maize_grain"))
         req = RecommendationRequest.model_validate(
             {"as_of_date": "2026-10-21", "target_season": {"harvest_year": 2027, "include": ["spring"]}}
         )
         ml_req = build_ml_request(
             plot=plot,
-            history_records=[h_corn, h_gap],
+            history_records=[h_corn, h_gap, h_unmapped],
             request_in=req,
             market_prices={"oat": {"price_uah_t": 7250.0, "price_date": "2026-10-20"}},
         )
         dumped = ml_req.model_dump(mode="json", exclude_none=True)
-        self.assertEqual(dumped["crop_history"], [{"crop": "maize_grain", "year": 2025}])
-        self.assertEqual(dumped["history_gaps"], [{"season_year": 2024, "reason": "unknown"}])
-        self.assertEqual(dumped["economics"]["market_prices"]["oat"]["price_uah_t"], 7250.0)
+        self.assertEqual(dumped["crop_history"], [{"crop": "maize_grain", "season_year": 2025}])
+        self.assertEqual(
+            dumped["history_gaps"],
+            [
+                {"season_year": 2023, "reason": "unknown"},
+                {"season_year": 2024, "reason": "unknown"},
+            ],
+        )
+        self.assertEqual(
+            dumped["economics"]["contract_prices"],
+            [{"crop": "oat", "price": 7250.0, "unit": "t", "currency": "UAH"}],
+        )
 
     def test_market_prices_fallback_fills_null_economics(self):
         ml_resp = MLRecommendationResponse.model_validate(
