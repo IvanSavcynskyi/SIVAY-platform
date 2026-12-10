@@ -203,3 +203,58 @@ test('7. resolveSessionAnalysis handles missing session data, multi-plot switchi
   assert.equal(resolvedFailed.data.state, 'error');
   assert.equal(resolvedFailed.data.errorMessage, 'Таймаут моделі');
 });
+
+test('8. resolveSessionAnalysis enriches plot result with analysisDetailsById when available', () => {
+  const envelope = {
+    result: {
+      id: 555,
+      analysis_id: 555,
+      recommendation_id: 'rec_555',
+      status: 'ok',
+      isDemo: false,
+      plotResults: [
+        {
+          plotId: 201,
+          plotLabel: 'A',
+          areaHa: 14.0,
+          analysisId: 555,
+          status: 'ok',
+          response: {
+            ...BASE_EXAMPLE_RESPONSE,
+            analysis_id: 555,
+            plot_id: 201,
+            field_id: 20,
+          },
+          error: null,
+        },
+      ],
+    },
+    context: {
+      field: { id: 20, name: 'Поле Тест', region: 'UA-53' },
+      plots: [{ id: 201, label: 'A', areaHa: 14.0 }],
+      targetSeason: { harvest_year: 2027 },
+    },
+  };
+
+  const firstCropId = BASE_EXAMPLE_RESPONSE.results[0].crop_id;
+  const resolvedWithDetail = resolveSessionAnalysis(envelope, 201, {
+    555: {
+      analysis_id: 555,
+      crops: [
+        {
+          crop_id: firstCropId,
+          assessments: [
+            { rule_id: 'rotation.good', source: 'rules', outcome: 'ok', priority: 1, explanation_uk: 'Добра ротація' },
+          ],
+        },
+      ],
+      metrics: { 'weather.temp_avg': 10.5 },
+    },
+  });
+
+  assert.equal(resolvedWithDetail.activePlot.analysisId, 555);
+  assert.equal(resolvedWithDetail.data.conditions.available, true);
+  assert.equal(resolvedWithDetail.data.conditions.hasWeather, true);
+  assert.equal(resolvedWithDetail.data.crops[0].hasDetail, true);
+  assert.equal(resolvedWithDetail.data.crops[0].rotationAssessments.length, 1);
+});

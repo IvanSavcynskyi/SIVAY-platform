@@ -26,7 +26,10 @@ import {
 import {
   createField as createDemoField,
   createSeason,
+  getAnalysisDetail,
+  getAnalysisMetadata,
   getLatestAnalysisResult,
+  listAnalyses,
   prepareAnalysisPayload,
   saveCropRecord,
   saveSeasonLayout,
@@ -747,4 +750,116 @@ test('13. submitAnalysisRequest: analyzes all plots individually and handles par
   assert.equal(result.plotResults[0].status, 'ok');
   assert.equal(result.failedPlots.length, 1);
   assert.equal(result.failedPlots[0].plotId, 802);
+});
+
+test('14. analysesApi: submitAnalysisRequest preserves analysis_id and /api/v1/analyses endpoints fetch metadata and detail', async () => {
+  setStoredToken('test_jwt_token');
+  const requests = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({
+      url,
+      method: options.method || 'GET',
+      auth: options.headers?.Authorization,
+      contentType: options.headers?.['Content-Type'],
+    });
+    if (url.startsWith('/api/v1/crops/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 2, name: 'Кукурудза', code: 'maize_grain' }],
+      };
+    }
+    if (url === '/api/v1/plots/901/recommendations' && options.method === 'POST') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          analysis_id: 321,
+          plot_id: 901,
+          field_id: 60,
+          recommendation_id: 'rec-901',
+          snapshot_id: 'snap-901',
+          status: 'ok',
+          results: [{ rank: 1, crop_id: 'maize_grain', name_uk: 'Кукурудза', score: 0.88 }],
+          warnings: [],
+        }),
+      };
+    }
+    if (url === '/api/v1/analyses?field_id=60&limit=10&offset=0') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 321, field_id: 60, plot_id: 901, status: 'ok', harvest_year: 2027 }],
+      };
+    }
+    if (url === '/api/v1/analyses/321') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 321, field_id: 60, plot_id: 901, recommendation_id: 'rec-901', status: 'ok' }),
+      };
+    }
+    if (url === '/api/v1/analyses/321/detail') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          analysis_id: 321,
+          field_id: 60,
+          plot_id: 901,
+          field_name: 'Південне поле',
+          plot_label: 'A',
+          harvest_year: 2027,
+          status: 'ok',
+          recommendation_id: 'rec-901',
+          results: [{ rank: 1, crop_id: 'maize_grain', name_uk: 'Кукурудза', score: 0.88 }],
+          crops: [{ crop_id: 'maize_grain', assessments: [] }],
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ detail: 'Not found' }) };
+  };
+
+  const serverField = {
+    id: 60,
+    boundary: SAMPLE_PATH,
+    areaHa: 25,
+    seasons: {
+      [CURRENT_YEAR]: {
+        year: CURRENT_YEAR,
+        plots: [{ id: 901, label: 'A', path: SAMPLE_PATH, areaHa: 25, cropId: 2, historyId: 15 }],
+      },
+    },
+  };
+
+  const result = await submitAnalysisRequest({
+    field: serverField,
+    season: serverField.seasons[CURRENT_YEAR],
+    plots: serverField.seasons[CURRENT_YEAR].plots,
+    candidateCropIds: [2],
+  });
+
+  assert.equal(result.id, 321);
+  assert.equal(result.analysis_id, 321);
+  assert.equal(result.recommendation_id, 'rec-901');
+  assert.equal(result.plotResults[0].analysisId, 321);
+  assert.equal(getLatestAnalysisResult(321)?.result?.analysis_id, 321);
+  assert.equal(getLatestAnalysisResult('rec-901')?.result?.analysis_id, 321);
+
+  const list = await listAnalyses({ fieldId: 60, limit: 10, offset: 0 });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, 321);
+
+  const meta = await getAnalysisMetadata(321);
+  assert.equal(meta.recommendation_id, 'rec-901');
+
+  const detail = await getAnalysisDetail(321);
+  assert.equal(detail.analysis_id, 321);
+  assert.equal(detail.field_name, 'Південне поле');
+
+  const recReq = requests.find((r) => r.url === '/api/v1/plots/901/recommendations');
+  assert.equal(recReq?.contentType, 'application/json');
+
+  await assert.rejects(() => getAnalysisDetail('abc'), /коректним числовим ідентифікатором/);
 });

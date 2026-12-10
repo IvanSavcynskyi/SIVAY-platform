@@ -7,6 +7,8 @@ function buildFallbackPlotResults(result) {
       plotId: result.response.plot_id ?? 'default',
       plotLabel: 'A',
       areaHa: null,
+      analysisId: result.response.analysis_id ?? result.analysis_id ?? null,
+      recommendationId: result.response.recommendation_id ?? result.recommendation_id ?? null,
       status: result.response.status || result.status || 'ok',
       response: result.response,
       error: result.response.status === 'error' ? result.response.message || 'ML-сервіс повернув помилку.' : null,
@@ -14,7 +16,7 @@ function buildFallbackPlotResults(result) {
   ];
 }
 
-export function resolveSessionAnalysis(envelope, selectedPlotId = null) {
+export function resolveSessionAnalysis(envelope, selectedPlotId = null, analysisDetailsById = null) {
   const result = envelope?.result || null;
   const context = envelope?.context || {};
 
@@ -45,6 +47,8 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null) {
       plotId: pr?.plotId ?? pr?.response?.plot_id ?? `plot_${index + 1}`,
       plotLabel: pr?.plotLabel || String(index + 1),
       areaHa: pr?.areaHa ?? null,
+      analysisId: pr?.analysisId ?? pr?.response?.analysis_id ?? null,
+      recommendationId: pr?.recommendationId ?? pr?.response?.recommendation_id ?? null,
       status: pr?.status || pr?.response?.status || (errorText ? 'error' : 'ok'),
       response: hasResponse ? pr.response : null,
       error: errorText,
@@ -104,13 +108,18 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null) {
         ? field.boundary
         : null;
 
+  const activeDetail =
+    activePlot.analysisId != null && analysisDetailsById
+      ? analysisDetailsById[String(activePlot.analysisId)] || null
+      : null;
+
   const plotContext = {
-    fieldId: activePlot.response.field_id ?? field?.id ?? null,
+    fieldId: activePlot.response.field_id ?? activeDetail?.field_id ?? field?.id ?? null,
     fieldName,
     region: field?.region ?? null,
-    areaHa: activePlot.areaHa ?? matchedPlot?.areaHa ?? field?.areaHa ?? null,
+    areaHa: activePlot.areaHa ?? matchedPlot?.areaHa ?? activeDetail?.area_ha ?? field?.areaHa ?? null,
     path: plotPath,
-    harvestYear: context.targetSeason?.harvest_year ?? result.payload?.targetHarvestYear ?? null,
+    harvestYear: context.targetSeason?.harvest_year ?? result.payload?.targetHarvestYear ?? activeDetail?.harvest_year ?? null,
     isDemoView: Boolean(result.isDemo),
   };
 
@@ -120,6 +129,6 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null) {
     plotResults,
     activePlot,
     failedPlots,
-    data: normalizeAnalysis(activePlot.response, null, plotContext),
+    data: normalizeAnalysis(activePlot.response, activeDetail, plotContext),
   };
 }

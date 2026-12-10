@@ -515,7 +515,10 @@ export async function requestPlotRecommendations(plotId, recommendationRequest) 
 
   const response = await apiRequest(`/api/v1/plots/${Number(plotId)}/recommendations`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(recommendationRequest),
   });
 
@@ -523,6 +526,79 @@ export async function requestPlotRecommendations(plotId, recommendationRequest) 
     throw fail(
       'RECOMMENDATIONS_FAILED',
       response.message || `Не вдалося отримати рекомендації для ділянки #${plotId}.`
+    );
+  }
+
+  return response.data;
+}
+
+export async function listAnalyses({ fieldId = null, plotId = null, limit = 50, offset = 0 } = {}) {
+  const token = getStoredToken();
+  if (!token) {
+    throw fail('UNAUTHORIZED', 'Потрібна авторизація для перегляду аналізів.');
+  }
+
+  const params = new URLSearchParams();
+  if (isPositiveInt(fieldId)) params.set('field_id', String(Number(fieldId)));
+  if (isPositiveInt(plotId)) params.set('plot_id', String(Number(plotId)));
+  if (Number.isInteger(Number(limit)) && Number(limit) >= 1) params.set('limit', String(Number(limit)));
+  if (Number.isInteger(Number(offset)) && Number(offset) >= 0) params.set('offset', String(Number(offset)));
+
+  const query = params.toString();
+  const response = await apiRequest(`/api/v1/analyses${query ? `?${query}` : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw fail(
+      'ANALYSES_LIST_FAILED',
+      response.message || 'Не вдалося завантажити список аналізів.'
+    );
+  }
+
+  return Array.isArray(response.data) ? response.data : [];
+}
+
+export async function getAnalysisMetadata(analysisId) {
+  if (!isPositiveInt(analysisId)) {
+    throw fail('INVALID_ANALYSIS', 'ID аналізу має бути коректним числовим ідентифікатором.');
+  }
+  const token = getStoredToken();
+  if (!token) {
+    throw fail('UNAUTHORIZED', 'Потрібна авторизація для перегляду аналізу.');
+  }
+
+  const response = await apiRequest(`/api/v1/analyses/${Number(analysisId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw fail(
+      'ANALYSIS_NOT_FOUND',
+      response.message || `Не вдалося завантажити метадані аналізу #${analysisId}.`
+    );
+  }
+
+  return response.data;
+}
+
+export async function getAnalysisDetail(analysisId) {
+  if (!isPositiveInt(analysisId)) {
+    throw fail('INVALID_ANALYSIS', 'ID аналізу має бути коректним числовим ідентифікатором.');
+  }
+  const token = getStoredToken();
+  if (!token) {
+    throw fail('UNAUTHORIZED', 'Потрібна авторизація для перегляду деталей аналізу.');
+  }
+
+  const response = await apiRequest(`/api/v1/analyses/${Number(analysisId)}/detail`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw fail(
+      'ANALYSIS_DETAIL_FAILED',
+      response.message || `Не вдалося завантажити деталі аналізу #${analysisId}.`
     );
   }
 
@@ -539,9 +615,14 @@ export function saveAnalysisResultsToSession(result, context = {}) {
     };
     const serialized = JSON.stringify(envelope);
     sessionStorage.setItem(RESULTS_STORAGE_KEY, serialized);
-    if (result?.id) {
-      sessionStorage.setItem(`${RESULTS_STORAGE_KEY}.${result.id}`, serialized);
-    }
+    const cacheIds = new Set(
+      [result?.id, result?.analysis_id, result?.recommendation_id].filter(
+        (val) => val != null && val !== ''
+      )
+    );
+    cacheIds.forEach((cacheId) => {
+      sessionStorage.setItem(`${RESULTS_STORAGE_KEY}.${cacheId}`, serialized);
+    });
   } catch {
     // Ігноруємо помилки квоти sessionStorage
   }
@@ -612,6 +693,8 @@ export async function submitAnalysisRequest(input) {
         plotId: plot.id,
         plotLabel: plot.label,
         areaHa: plot.areaHa,
+        analysisId: data.analysis_id ?? null,
+        recommendationId: data.recommendation_id ?? null,
         status: data.status || 'ok',
         response: data,
         error: data.status === 'error' ? data.message || 'ML-сервіс повернув помилку.' : null,
@@ -621,6 +704,8 @@ export async function submitAnalysisRequest(input) {
       plotId: plot.id,
       plotLabel: plot.label,
       areaHa: plot.areaHa,
+      analysisId: null,
+      recommendationId: null,
       status: 'error',
       response: null,
       error: outcome.reason?.message || `Не вдалося виконати аналіз для ділянки ${plot.label}.`,
@@ -638,9 +723,12 @@ export async function submitAnalysisRequest(input) {
   }
 
   const primary = successful[0]?.response || plotResults.find((r) => r.response)?.response || null;
+  const analysisId = primary?.analysis_id ?? null;
+  const recommendationId = primary?.recommendation_id ?? null;
   const result = {
-    id: primary?.recommendation_id ?? null,
-    recommendation_id: primary?.recommendation_id ?? null,
+    id: analysisId ?? recommendationId ?? null,
+    analysis_id: analysisId,
+    recommendation_id: recommendationId,
     status: primary?.status ?? 'error',
     isDemo: false,
     readyForSubmission: true,
