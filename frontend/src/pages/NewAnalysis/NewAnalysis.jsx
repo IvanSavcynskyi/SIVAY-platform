@@ -6,6 +6,7 @@ import { listCrops } from '../../services/cropsApi';
 import { getFieldWithPlots } from '../../services/fieldsApi';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import { submitAnalysisRequest } from '../../services/analysisApi';
+import { navigate } from '../../router/navigation';
 import { formatHa, plotsWord } from '../../utils/format';
 import { totalAreaHa } from './lib/plots';
 import AccordionSection from './components/AccordionSection';
@@ -31,12 +32,17 @@ export default function NewAnalysis() {
   const requestedFieldId =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fieldId') : null;
 
+  const currentYear = new Date().getFullYear();
   const [openStep, setOpenStep] = useState(1);
   const [field, setField] = useState(null);
   const [preloadingField, setPreloadingField] = useState(Boolean(requestedFieldId));
   const [preloadError, setPreloadError] = useState('');
   const [seasonYear, setSeasonYear] = useState(null);
   const [selectedCrops, setSelectedCrops] = useState([]);
+  const [targetHarvestYear, setTargetHarvestYear] = useState(currentYear + 1);
+  const [seasonPeriods, setSeasonPeriods] = useState(['winter', 'spring', 'summer']);
+  const [management, setManagement] = useState({ inputLevel: 'high', irrigation: 'none' });
+  const [targetPlotIds, setTargetPlotIds] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [submitError, setSubmitError] = useState('');
@@ -90,36 +96,51 @@ export default function NewAnalysis() {
     setField(picked);
     setSeasonYear(null);
     setSelectedCrops([]);
+    setTargetPlotIds(null);
     setResult(null);
+    setSubmitError('');
     setOpenStep(2);
   };
 
   const handleSeasonConfirm = (year) => {
-    const currentYear = new Date().getFullYear();
     const targetYear =
       field?.seasons && currentYear in field.seasons
         ? currentYear
         : (year ?? (field?.seasons && Object.keys(field.seasons).length > 0 ? Math.max(...Object.keys(field.seasons).map(Number)) : currentYear));
     setSeasonYear(targetYear);
+    const nextPlots = Array.isArray(field?.seasons?.[targetYear]?.plots)
+      ? field.seasons[targetYear].plots.filter(Boolean)
+      : [];
+    setTargetPlotIds(nextPlots.map((p) => p.id));
     setResult(null);
+    setSubmitError('');
     setOpenStep(3);
   };
 
   const handleSubmit = async () => {
-    if (!field || !season) return;
+    if (!field || !season || submitting) return;
     setSubmitting(true);
     setSubmitError('');
     try {
-      setResult(
-        await submitAnalysisRequest({
-          field,
-          season,
-          plots: seasonPlots,
-          candidateCropIds: selectedCrops,
-        }),
-      );
+      const nextResult = await submitAnalysisRequest({
+        field,
+        season,
+        plots: seasonPlots,
+        candidateCropIds: selectedCrops,
+        targetHarvestYear,
+        seasonPeriods,
+        management,
+        targetPlotIds,
+      });
+      setResult(nextResult);
+      if (nextResult?.isDemo) {
+        navigate('/analysis/results/demo');
+      } else {
+        const targetId = nextResult?.recommendation_id || nextResult?.id;
+        navigate(targetId ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results');
+      }
     } catch (e) {
-      setSubmitError(e.message || 'Не вдалося зберегти дані.');
+      setSubmitError(e.message || 'Не вдалося виконати аналіз.');
     } finally {
       setSubmitting(false);
     }
@@ -202,6 +223,31 @@ export default function NewAnalysis() {
                 onChange={(ids) => {
                   setSelectedCrops(ids);
                   setResult(null);
+                  setSubmitError('');
+                }}
+                targetHarvestYear={targetHarvestYear}
+                onTargetHarvestYearChange={(y) => {
+                  setTargetHarvestYear(y);
+                  setResult(null);
+                  setSubmitError('');
+                }}
+                seasonPeriods={seasonPeriods}
+                onSeasonPeriodsChange={(periods) => {
+                  setSeasonPeriods(periods);
+                  setResult(null);
+                  setSubmitError('');
+                }}
+                management={management}
+                onManagementChange={(next) => {
+                  setManagement(next);
+                  setResult(null);
+                  setSubmitError('');
+                }}
+                targetPlotIds={targetPlotIds}
+                onTargetPlotIdsChange={(ids) => {
+                  setTargetPlotIds(ids);
+                  setResult(null);
+                  setSubmitError('');
                 }}
                 onBack={() => setOpenStep(2)}
                 onEditSeason={() => setOpenStep(2)}

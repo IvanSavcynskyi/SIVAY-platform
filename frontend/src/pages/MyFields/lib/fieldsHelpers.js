@@ -89,3 +89,19 @@ export function buildNewAnalysisUrl(fieldId) {
   if (fieldId == null || fieldId === '') return '/analysis/new';
   return `/analysis/new?fieldId=${encodeURIComponent(String(fieldId))}`;
 }
+
+export function getSeasonEntries(field) {
+  if (!field?.seasons || typeof field.seasons !== 'object') return [];
+  return Object.values(field.seasons)
+    .filter((s) => s && Number.isFinite(Number(s.year)))
+    .sort((a, b) => Number(b.year) - Number(a.year));
+}
+
+export function getSelectedSeason(seasonEntries, selectedYear) {
+  if (!Array.isArray(seasonEntries) || seasonEntries.length === 0) return null;
+  if (selectedYear != null) {
+    const match = seasonEntries.find((s) => Number(s.year) === Number(selectedYear));
+    if (match) return match;
+  }
+  return seasonEntries[0];
+}

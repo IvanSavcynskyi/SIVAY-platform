@@ -5,6 +5,8 @@ import {
   boundaryToSvgPoints,
   buildNewAnalysisUrl,
   filterAndSortFields,
+  getSeasonEntries,
+  getSelectedSeason,
   summarizeFields,
 } from '../src/pages/MyFields/lib/fieldsHelpers.js';
 import { clearStoredToken, setStoredToken } from '../src/components/AuthModal/authApi.js';
@@ -139,4 +141,27 @@ test('6. listFields and deleteField handle API success and errors', async () => 
       await assert.rejects(() => deleteField(999), /Server error|Не вдалося видалити поле/);
     }
   );
+});
+
+test('7. getSeasonEntries and getSelectedSeason handle multi-year and empty seasons without mixing plots', () => {
+  const field = {
+    id: 1,
+    seasons: {
+      2024: { year: 2024, plots: [{ id: 10, label: 'A', areaHa: 20, cropId: null }] },
+      2026: { year: 2026, plots: [{ id: 30, label: 'A', areaHa: 10, cropId: 2 }, { id: 31, label: 'B', areaHa: 10, cropId: null }] },
+      2025: { year: 2025, plots: [{ id: 20, label: 'A', areaHa: 20, cropId: 5 }] },
+    },
+  };
+
+  const entries = getSeasonEntries(field);
+  assert.deepEqual(entries.map((s) => s.year), [2026, 2025, 2024]);
+
+  const latest = getSelectedSeason(entries, null);
+  assert.equal(latest.year, 2026);
+  assert.equal(latest.plots.length, 2);
+
+  const empty2024 = getSelectedSeason(entries, 2024);
+  assert.equal(empty2024.year, 2024);
+  assert.equal(empty2024.plots.length, 1);
+  assert.equal(empty2024.plots[0].cropId, null);
 });

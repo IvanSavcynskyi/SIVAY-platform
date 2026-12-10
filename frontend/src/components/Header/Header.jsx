@@ -126,18 +126,6 @@ export default function Header({ activeLink = 'home' }) {
     openAuth('signup', returnFocusTo);
   };
 
-  const handleProfile = (event) => {
-    if (isAuthenticated) {
-      closeMenu();
-      const name = user?.first_name || user?.email?.split('@')[0] || 'користувач';
-      showNotice(`Ви увійшли як ${name} (${user?.email || ''}).`);
-    } else {
-      const returnFocusTo = getReturnFocusTarget(event);
-      closeMenu();
-      openAuth('signin', returnFocusTo);
-    }
-  };
-
   const handleLogout = () => {
     closeMenu();
     logout();
@@ -213,11 +201,11 @@ export default function Header({ activeLink = 'home' }) {
                 return (
                   <li key={link.id}>
                     <AppLink
-                      href={link.id === 'profile' ? '#' : link.href}
-                      ready={link.id === 'profile' ? true : link.ready}
+                      href={link.href}
+                      ready={link.ready}
                       className={linkClasses}
                       aria-current={isActive ? 'page' : undefined}
-                      onClick={link.id === 'profile' ? handleProfile : closeMenu}
+                      onClick={closeMenu}
                     >
                       <Icon name={link.icon} size={22} className="shrink-0 md:h-5 md:w-5" />
                       <span>{link.label}</span>
@@ -230,15 +218,18 @@ export default function Header({ activeLink = 'home' }) {
 
           {isAuthenticated ? (
             <div className="flex shrink-0 flex-col gap-2.5 border-t border-border-main pt-5 md:order-2 md:flex-row md:items-center md:gap-3 md:border-t-0 md:pt-0 xl:order-none">
-              <div
-                className="flex items-center gap-2 rounded-xl bg-brand-tint px-3 py-1.5 text-brand-darkest border border-[#bbf7d0]"
+              <AppLink
+                href="/profile"
+                ready
+                onClick={closeMenu}
+                className="flex items-center gap-2 rounded-xl border border-[#bbf7d0] bg-brand-tint px-3 py-1.5 text-brand-darkest no-underline transition-colors hover:border-brand"
                 title={user?.email}
               >
                 <Icon name="user" size={18} className="text-brand-dark shrink-0" />
                 <span className="truncate text-[14px] font-semibold max-w-[140px]">
                   {user?.first_name || user?.email?.split('@')[0] || 'Акаунт'}
                 </span>
-              </div>
+              </AppLink>
               <Button
                 variant="secondary"
                 size="sm"

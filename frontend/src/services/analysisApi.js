@@ -1,9 +1,15 @@
+import { apiRequest, getStoredToken } from '../components/AuthModal/authApi.js';
 import { makePlot } from '../pages/NewAnalysis/lib/plots.js';
-import { deletePlotCropHistory, getPlotHistory, savePlotCropHistory } from './historyApi.js';
-import { createPlot, deletePlot, updatePlot } from './plotsApi.js';
+import { filterModelSupportedCrops, listCrops } from './cropsApi.js';
+import { getFieldPlotsHistory, savePlotCropHistory } from './historyApi.js';
+import { savePlotsLayoutBatch } from './plotsApi.js';
 
 const STORAGE_KEY = 'sivay.analysis.v1';
+const RESULTS_STORAGE_KEY = 'sivay.analysis.results.v1';
 const CURRENT_YEAR = new Date().getFullYear();
+const VALID_SEASON_PERIODS = ['winter', 'spring', 'summer'];
+const VALID_INPUT_LEVELS = ['high', 'low'];
+const VALID_IRRIGATION_TYPES = ['none', 'irrigated'];
 
 const emptyDb = () => ({ fields: [], requests: [], cropProposals: [] });
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -19,8 +25,9 @@ const isServerField = (fieldOrId) =>
       isPositiveInt(fieldOrId.id)
   );
 
-const cleanPlot = (p) => ({
+const cleanPlot = (p, year = null) => ({
   id: p.id,
+  year: p.year ?? year ?? null,
   label: p.label || 'A',
   path: Array.isArray(p.path) ? p.path : [],
   areaHa: Number.isFinite(p.areaHa) ? p.areaHa : 0,
@@ -40,7 +47,7 @@ function normalizeField(field) {
       const year = Number(y);
       if (Number.isFinite(year) && s && typeof s === 'object') {
         const rawPlots = Array.isArray(s.plots) ? s.plots : [];
-        const plots = rawPlots.filter(Boolean).map((p) => cleanPlot({ ...p, path: Array.isArray(p.path) ? p.path : boundary }));
+        const plots = rawPlots.filter(Boolean).map((p) => cleanPlot({ ...p, path: Array.isArray(p.path) ? p.path : boundary }, year));
         seasons[year] = {
           year,
           plots: plots.length > 0 ? plots : [cleanPlot(makePlot(boundary, { label: 'A' }))],
@@ -151,19 +158,6 @@ export async function createField({ name, region, boundary, areaHa, isDemo = tru
   return clone(field);
 }
 
-function plotHasHistoryInOtherSeason(field, plotId, currentYear) {
-  if (!field?.seasons || typeof field.seasons !== 'object') return false;
-  return Object.entries(field.seasons).some(([yearKey, s]) => {
-    if (Number(yearKey) === Number(currentYear)) return false;
-    return Array.isArray(s?.plots) && s.plots.some((p) => String(p?.id) === String(plotId) && p?.cropId != null);
-  });
-}
-
-function samePath(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  return a.every((pt, i) => pt?.lat === b[i]?.lat && pt?.lng === b[i]?.lng);
-}
-
 export async function saveSeasonLayout(fieldId, year, plots) {
   const numericYear = Number(year);
   if (!Array.isArray(plots) || !plots.length) {
@@ -177,116 +171,33 @@ export async function saveSeasonLayout(fieldId, year, plots) {
       throw fail('SEASON_NOT_FOUND', 'Сезон не знайдено.');
     }
 
-    if (numericYear !== CURRENT_YEAR) {
-      throw fail(
-        'HISTORICAL_LAYOUT_READONLY',
-        'Збереження окремої розбивки для попередніх сезонів наразі недоступне: сервер зберігає одну геометрію ділянок для поля.'
+    const cleanedPlots = plots.map((p) => cleanPlot(p, numericYear));
+    const savedPlots = await savePlotsLayoutBatch(field.id, {
+      year: numericYear,
+      plots: cleanedPlots,
+    });
+
+    const hasCrops = cleanedPlots.some((p) => p.cropId != null);
+    const historyMap = hasCrops ? await getFieldPlotsHistory(savedPlots) : null;
+
+    const syncedPlots = savedPlots.map((savedPlot, idx) => {
+      const requestedCropId = cleanedPlots[idx]?.cropId ?? null;
+      const plotRecords = savedPlot.id && historyMap ? historyMap.get(savedPlot.id) || [] : [];
+      const record = plotRecords.find((r) => Number(r.year) === numericYear);
+      return cleanPlot(
+        {
+          ...savedPlot,
+          year: savedPlot.year ?? numericYear,
+          cropId: record ? (record.crop_id ?? null) : requestedCropId,
+          historyId: record ? record.id : null,
+        },
+        numericYear
       );
-    }
-
-    const oldPlots = Array.isArray(season.plots) ? season.plots : [];
-    const keptNumericIds = new Set(plots.map((p) => Number(p.id)).filter((id) => isPositiveInt(id)));
-
-    // Pre-validate all changes before issuing any mutating API requests.
-    const plotsToDelete = [];
-    for (const oldPlot of oldPlots) {
-      if (isPositiveInt(oldPlot.id) && !keptNumericIds.has(Number(oldPlot.id))) {
-        if (oldPlot.cropId != null || plotHasHistoryInOtherSeason(field, oldPlot.id, numericYear)) {
-          throw fail(
-            'PLOT_HAS_HISTORY',
-            `Неможливо видалити або об’єднати ділянку ${oldPlot.label}: вона пов’язана з історією посівів. Сервер поки не підтримує окрему геометрію за роками.`
-          );
-        }
-        plotsToDelete.push(oldPlot);
-      }
-    }
-
-    for (const p of plots) {
-      const cleaned = cleanPlot(p);
-      if (isPositiveInt(cleaned.id)) {
-        const oldPlot = oldPlots.find((o) => Number(o.id) === Number(cleaned.id));
-        const changed = !oldPlot || oldPlot.label !== cleaned.label || !samePath(oldPlot.path, cleaned.path);
-        if (changed && plotHasHistoryInOtherSeason(field, cleaned.id, numericYear)) {
-          throw fail(
-            'PLOT_HAS_HISTORY',
-            `Неможливо змінити межі ділянки ${cleaned.label}: вона має історію посівів за інший сезон, а сервер поки не підтримує окрему геометрію за роками.`
-          );
-        }
-      }
-    }
-
-    // Execute non-destructive mutations (PUT/POST) before DELETE, tracking rollback state.
-    const createdIds = [];
-    const updatedBackups = [];
-    const syncedPlots = [];
-
-    try {
-      for (const p of plots) {
-        const cleaned = cleanPlot(p);
-        if (isPositiveInt(cleaned.id)) {
-          const oldPlot = oldPlots.find((o) => Number(o.id) === Number(cleaned.id));
-          if (!oldPlot || oldPlot.label !== cleaned.label || !samePath(oldPlot.path, cleaned.path)) {
-            if (oldPlot) {
-              updatedBackups.push({
-                id: Number(oldPlot.id),
-                label: oldPlot.label,
-                path: oldPlot.path,
-              });
-            }
-            const updated = await updatePlot(field.id, cleaned.id, {
-              label: cleaned.label,
-              path: cleaned.path,
-            });
-            syncedPlots.push({
-              ...updated,
-              cropId: cleaned.cropId ?? null,
-              historyId: cleaned.historyId ?? null,
-            });
-          } else {
-            syncedPlots.push(cleaned);
-          }
-        } else {
-          const created = await createPlot(field.id, {
-            label: cleaned.label,
-            path: cleaned.path,
-          });
-          createdIds.push(created.id);
-
-          let savedHistory = null;
-          if (cleaned.cropId) {
-            savedHistory = await savePlotCropHistory({
-              plotId: created.id,
-              year: numericYear,
-              cropId: cleaned.cropId,
-            });
-          }
-          syncedPlots.push({
-            ...created,
-            cropId: savedHistory ? savedHistory.crop_id : null,
-            historyId: savedHistory ? savedHistory.id : null,
-          });
-        }
-      }
-
-      for (const oldPlot of plotsToDelete) {
-        await deletePlot(field.id, oldPlot.id);
-      }
-    } catch (err) {
-      const rollbackTasks = [
-        ...createdIds.map((id) => deletePlot(field.id, id)),
-        ...updatedBackups.map((b) => updatePlot(field.id, b.id, { label: b.label, path: b.path })),
-      ];
-      if (rollbackTasks.length > 0) {
-        await Promise.allSettled(rollbackTasks);
-      }
-      throw fail(
-        err?.code || 'LAYOUT_SYNC_FAILED',
-        `${err?.message || 'Не вдалося зберегти розбивку ділянок на сервері.'} Зміни цього кроку скасовано.`
-      );
-    }
+    });
 
     field.seasons[numericYear] = {
       ...season,
+      year: numericYear,
       plots: syncedPlots,
       updatedAt: new Date().toISOString(),
     };
@@ -300,7 +211,7 @@ export async function saveSeasonLayout(fieldId, year, plots) {
   }
   field.seasons[numericYear] = {
     ...field.seasons[numericYear],
-    plots: plots.map(cleanPlot),
+    plots: plots.map((p) => cleanPlot(p, numericYear)),
     updatedAt: new Date().toISOString(),
   };
   write(db);
@@ -328,37 +239,55 @@ export async function createSeason(fieldId, { mode = 'copy', year: explicitYear 
   }
 
   const sourceSeason = field.seasons[minYear] || Object.values(field.seasons)[0];
-  if (serverMode && mode !== 'copy') {
-    throw fail(
-      'SINGLE_SEASON_UNSUPPORTED',
-      'Для збереженого поля неможливо створити окрему геометрію попереднього сезону без ділянок. Оберіть копіювання наявної розбивки.'
-    );
-  }
 
-  const plots =
+  const draftPlots =
     mode === 'copy' && sourceSeason && Array.isArray(sourceSeason.plots) && sourceSeason.plots.length > 0
       ? sourceSeason.plots.map((p) =>
-          cleanPlot({
-            ...makePlot(p.path, {
-              label: p.label,
-              id: serverMode && isPositiveInt(p.id) ? Number(p.id) : undefined,
-            }),
-            cropId: null,
-            historyId: null,
-          })
+          cleanPlot(
+            {
+              ...makePlot(p.path, {
+                label: p.label,
+                id: serverMode ? undefined : undefined,
+              }),
+              cropId: null,
+              historyId: null,
+            },
+            targetYear
+          )
         )
-      : [cleanPlot(makePlot(field.boundary, { label: 'A' }))];
-
-  field.seasons[targetYear] = {
-    year: targetYear,
-    plots,
-    updatedAt: new Date().toISOString(),
-  };
+      : [cleanPlot(makePlot(field.boundary, { label: 'A' }), targetYear)];
 
   if (!serverMode) {
+    field.seasons[targetYear] = {
+      year: targetYear,
+      plots: draftPlots,
+      updatedAt: new Date().toISOString(),
+    };
     write(db);
     return clone(field);
   }
+
+  const savedPlots = await savePlotsLayoutBatch(field.id, {
+    year: targetYear,
+    plots: draftPlots,
+  });
+
+  field.seasons[targetYear] = {
+    year: targetYear,
+    plots: savedPlots.map((p) =>
+      cleanPlot(
+        {
+          ...p,
+          year: p.year ?? targetYear,
+          cropId: null,
+          historyId: null,
+        },
+        targetYear
+      )
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+
   return field;
 }
 
@@ -373,30 +302,14 @@ export async function saveCropRecord(fieldId, year, plotId, cropId) {
   if (!plot) throw fail('PLOT_NOT_FOUND', 'Ділянку не знайдено.');
 
   if (isPositiveInt(plotId)) {
-    if (cropId) {
-      const saved = await savePlotCropHistory({
-        plotId: Number(plotId),
-        year: numericYear,
-        cropId,
-      });
-      plot.cropId = saved?.crop_id ?? cropId;
-      plot.historyId = saved?.id ?? plot.historyId ?? null;
-    } else {
-      let historyId = isPositiveInt(plot.historyId) ? Number(plot.historyId) : null;
-      if (!historyId) {
-        const records = await getPlotHistory(Number(plotId));
-        const existing = records.find((r) => Number(r.year) === numericYear);
-        historyId = existing?.id ?? null;
-      }
-      if (historyId) {
-        await deletePlotCropHistory({
-          plotId: Number(plotId),
-          historyId,
-        });
-      }
-      plot.cropId = null;
-      plot.historyId = null;
-    }
+    const normalizedCropId = cropId ? cropId : null;
+    const saved = await savePlotCropHistory({
+      plotId: Number(plotId),
+      year: numericYear,
+      cropId: normalizedCropId,
+    });
+    plot.cropId = saved?.crop_id ?? null;
+    plot.historyId = saved?.id ?? plot.historyId ?? null;
   } else {
     plot.cropId = cropId || null;
     plot.historyId = null;
@@ -422,7 +335,33 @@ export async function listCropProposals() {
   return clone(read().cropProposals);
 }
 
-export function prepareAnalysisPayload({ field, fieldId, season, plots, candidateCropIds }) {
+export function buildExcludedCropCodes(candidateCropIds = [], availableCrops = []) {
+  const modelCrops = filterModelSupportedCrops(availableCrops);
+  if (modelCrops.length === 0) return [];
+  const selectedSet = new Set(candidateCropIds.map((id) => String(id)));
+  return Array.from(
+    new Set(
+      modelCrops
+        .filter((c) => !selectedSet.has(String(c.id)))
+        .map((c) => c.code)
+        .filter(Boolean)
+    )
+  );
+}
+
+export function prepareAnalysisPayload({
+  field,
+  fieldId,
+  season,
+  plots,
+  candidateCropIds,
+  availableCrops = [],
+  targetHarvestYear = CURRENT_YEAR + 1,
+  seasonPeriods = VALID_SEASON_PERIODS,
+  management = {},
+  targetPlotIds = null,
+  maxResults = 5,
+}) {
   const resolvedFieldId = field?.id ?? fieldId;
   if (resolvedFieldId == null || resolvedFieldId === '') {
     throw fail('INVALID_FIELD', 'Не обрано поле для аналізу.');
@@ -437,6 +376,26 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
   if (!Number.isInteger(previousSeasonYear) || previousSeasonYear < 1900 || previousSeasonYear > CURRENT_YEAR) {
     throw fail('INVALID_SEASON', 'Некоректний рік попереднього сезону.');
   }
+
+  const resolvedHarvestYear = Number(targetHarvestYear);
+  if (!Number.isInteger(resolvedHarvestYear) || resolvedHarvestYear < 1900 || resolvedHarvestYear > 2100) {
+    throw fail('INVALID_HARVEST_YEAR', 'Некоректний цільовий рік урожаю.');
+  }
+
+  const normalizedPeriods = Array.from(
+    new Set(
+      (Array.isArray(seasonPeriods) ? seasonPeriods : VALID_SEASON_PERIODS).filter((p) =>
+        VALID_SEASON_PERIODS.includes(p)
+      )
+    )
+  );
+  if (normalizedPeriods.length === 0) {
+    throw fail('INVALID_SEASON_PERIODS', 'Оберіть хоча б один період посіву (озимі, ярі або літні).');
+  }
+
+  const inputLevel = VALID_INPUT_LEVELS.includes(management?.inputLevel) ? management.inputLevel : 'high';
+  const irrigation = VALID_IRRIGATION_TYPES.includes(management?.irrigation) ? management.irrigation : 'none';
+  const clampedMaxResults = Math.min(5, Math.max(1, Number(maxResults) || 5));
 
   const sourcePlots = Array.isArray(plots) ? plots : Array.isArray(season?.plots) ? season.plots : [];
   if (sourcePlots.length === 0) {
@@ -454,6 +413,15 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
       cropId: p.cropId != null ? Number(p.cropId) || p.cropId : null,
     };
   });
+
+  const targetPlots =
+    Array.isArray(targetPlotIds) && targetPlotIds.length > 0
+      ? normalizedPlots.filter((p) => targetPlotIds.some((id) => String(id) === String(p.id)))
+      : normalizedPlots;
+
+  if (targetPlots.length === 0) {
+    throw fail('NO_TARGET_PLOTS', 'Оберіть хоча б одну ділянку для аналізу.');
+  }
 
   if (!Array.isArray(candidateCropIds) || candidateCropIds.length === 0) {
     throw fail('NO_CANDIDATE_CROPS', 'Оберіть хоча б одну культуру для аналізу.');
@@ -496,25 +464,201 @@ export function prepareAnalysisPayload({ field, fieldId, season, plots, candidat
     });
   }
 
+  const excludedCropCodes = buildExcludedCropCodes(normalizedCropIds, availableCrops);
+  const targetSeason = {
+    harvest_year: resolvedHarvestYear,
+    include: normalizedPeriods,
+  };
+  const normalizedManagement = {
+    input_level: inputLevel,
+    irrigation,
+  };
+
+  // economics не передаємо, доки не виправлено economics.market_prices на бекенді
+  const recommendationRequest = {
+    as_of_date: new Date().toISOString().slice(0, 10),
+    target_season: targetSeason,
+    management: normalizedManagement,
+    constraints: {
+      excluded_crops: excludedCropCodes,
+    },
+    options: {
+      max_results: clampedMaxResults,
+      language: 'uk',
+    },
+  };
+
   return {
     fieldId: isDemo ? resolvedFieldId : Number(resolvedFieldId),
     isDemo,
     previousSeasonYear,
-    targetHarvestYear: CURRENT_YEAR + 1,
+    targetHarvestYear: resolvedHarvestYear,
+    targetSeason,
+    management: normalizedManagement,
     plots: normalizedPlots,
+    targetPlots,
     cropHistory,
     candidateCropIds: normalizedCropIds,
+    excludedCropCodes,
+    recommendationRequest,
   };
 }
 
+export async function requestPlotRecommendations(plotId, recommendationRequest) {
+  if (!isPositiveInt(plotId)) {
+    throw fail('INVALID_PLOT', 'ID ділянки має бути коректним числовим ідентифікатором.');
+  }
+  const token = getStoredToken();
+  if (!token) {
+    throw fail('UNAUTHORIZED', 'Потрібна авторизація для запуску аналізу.');
+  }
+
+  const response = await apiRequest(`/api/v1/plots/${Number(plotId)}/recommendations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(recommendationRequest),
+  });
+
+  if (!response.ok) {
+    throw fail(
+      'RECOMMENDATIONS_FAILED',
+      response.message || `Не вдалося отримати рекомендації для ділянки #${plotId}.`
+    );
+  }
+
+  return response.data;
+}
+
+export function saveAnalysisResultsToSession(result, context = {}) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    const envelope = {
+      result,
+      context,
+      savedAt: new Date().toISOString(),
+    };
+    const serialized = JSON.stringify(envelope);
+    sessionStorage.setItem(RESULTS_STORAGE_KEY, serialized);
+    if (result?.id) {
+      sessionStorage.setItem(`${RESULTS_STORAGE_KEY}.${result.id}`, serialized);
+    }
+  } catch {
+    // Ігноруємо помилки квоти sessionStorage
+  }
+}
+
+export function getLatestAnalysisResult(analysisId = null) {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const key = analysisId ? `${RESULTS_STORAGE_KEY}.${analysisId}` : RESULTS_STORAGE_KEY;
+    const raw = sessionStorage.getItem(key) || (analysisId ? sessionStorage.getItem(RESULTS_STORAGE_KEY) : null);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function submitAnalysisRequest(input) {
-  const payload = prepareAnalysisPayload(input);
-  return {
-    id: null,
-    status: 'not_implemented_on_backend',
+  let availableCrops = Array.isArray(input?.availableCrops) ? input.availableCrops : [];
+  if (availableCrops.length === 0 && !input?.field?.isDemo) {
+    availableCrops = await listCrops().catch(() => []);
+  }
+
+  const payload = prepareAnalysisPayload({ ...input, availableCrops });
+
+  if (payload.isDemo) {
+    const demoResult = {
+      id: uid('demo_rec'),
+      recommendation_id: null,
+      status: 'demo',
+      isDemo: true,
+      readyForSubmission: true,
+      payload,
+      response: null,
+      plotResults: payload.targetPlots.map((p) => ({
+        plotId: p.id,
+        plotLabel: p.label,
+        areaHa: p.areaHa,
+        status: 'demo',
+        response: null,
+        error: null,
+      })),
+      failedPlots: [],
+      message:
+        'Демо-режим: дані поля, ділянок, історії посівів та параметрів сезону підготовлено локально без запиту до сервера.',
+    };
+    saveAnalysisResultsToSession(demoResult, {
+      field: input?.field || null,
+      season: input?.season || null,
+      plots: payload.targetPlots,
+      targetSeason: payload.targetSeason,
+      management: payload.management,
+      candidateCropIds: payload.candidateCropIds,
+    });
+    return demoResult;
+  }
+
+  const settled = await Promise.allSettled(
+    payload.targetPlots.map((plot) =>
+      requestPlotRecommendations(plot.id, payload.recommendationRequest)
+    )
+  );
+
+  const plotResults = payload.targetPlots.map((plot, index) => {
+    const outcome = settled[index];
+    if (outcome.status === 'fulfilled') {
+      const data = outcome.value || {};
+      return {
+        plotId: plot.id,
+        plotLabel: plot.label,
+        areaHa: plot.areaHa,
+        status: data.status || 'ok',
+        response: data,
+        error: data.status === 'error' ? data.message || 'ML-сервіс повернув помилку.' : null,
+      };
+    }
+    return {
+      plotId: plot.id,
+      plotLabel: plot.label,
+      areaHa: plot.areaHa,
+      status: 'error',
+      response: null,
+      error: outcome.reason?.message || `Не вдалося виконати аналіз для ділянки ${plot.label}.`,
+    };
+  });
+
+  const successful = plotResults.filter((r) => r.response && r.status !== 'error');
+  const failedPlots = plotResults.filter((r) => r.error || !r.response);
+
+  if (successful.length === 0 && plotResults.every((r) => !r.response)) {
+    throw fail(
+      'RECOMMENDATIONS_FAILED',
+      failedPlots[0]?.error || 'Не вдалося отримати рекомендації від сервера.'
+    );
+  }
+
+  const primary = successful[0]?.response || plotResults.find((r) => r.response)?.response || null;
+  const result = {
+    id: primary?.recommendation_id ?? null,
+    recommendation_id: primary?.recommendation_id ?? null,
+    status: primary?.status ?? 'error',
+    isDemo: false,
     readyForSubmission: true,
     payload,
-    message:
-      'Дані поля, ділянок, історії посівів та культур перевірено і підготовлено. Серверний endpoint запуску аналізу ще не реалізовано.',
+    response: primary,
+    plotResults,
+    failedPlots,
+    message: primary?.message || null,
   };
+
+  saveAnalysisResultsToSession(result, {
+    field: input?.field || null,
+    season: input?.season || null,
+    plots: payload.targetPlots,
+    targetSeason: payload.targetSeason,
+    management: payload.management,
+    candidateCropIds: payload.candidateCropIds,
+  });
+
+  return result;
 }

@@ -1,7 +1,7 @@
 import { apiRequest, getStoredToken } from '../components/AuthModal/authApi.js';
 import { geoJSONToPath, pathToGeoJSON, polygonAreaHa } from '../utils/geo.js';
 import { getFieldPlotsHistory, hydrateFieldSeasons } from './historyApi.js';
-import { createPlot, listPlots } from './plotsApi.js';
+import { listPlots } from './plotsApi.js';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -43,6 +43,10 @@ function buildFieldWithSeasonPlots(fieldData, plotData, boundary, fallbackAreaHa
       : fieldArea;
 
   const plotId = plotData?.id;
+  const plotYear =
+    plotData?.year != null && Number.isFinite(Number(plotData.year))
+      ? Number(plotData.year)
+      : CURRENT_YEAR;
 
   return {
     id: fieldData.id,
@@ -54,15 +58,17 @@ function buildFieldWithSeasonPlots(fieldData, plotData, boundary, fallbackAreaHa
     geom: fieldData.geom,
     user_id: fieldData.user_id,
     seasons: {
-      [CURRENT_YEAR]: {
-        year: CURRENT_YEAR,
+      [plotYear]: {
+        year: plotYear,
         plots: [
           {
             id: plotId,
-            label: 'A',
+            year: plotYear,
+            label: plotData?.label || 'A',
             path: plotPath,
             areaHa: plotArea,
             cropId: null,
+            historyId: null,
           },
         ],
         updatedAt: new Date().toISOString(),
@@ -140,7 +146,7 @@ export async function createField({ name, region, boundary, areaHa }) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ label: 'A', geom }),
+    body: JSON.stringify({ year: CURRENT_YEAR, label: 'A', geom }),
   });
 
   if (!plotResult.ok || !plotResult.data?.id) {
@@ -169,12 +175,7 @@ export async function getFieldWithPlots(fieldId) {
   const fieldData = fieldResult.data;
   const boundary = geoJSONToPath(fieldData.geom);
 
-  let plots = await listPlots(fieldId);
-  if (plots.length === 0) {
-    const createdPlot = await createPlot(fieldId, { label: 'A', path: boundary });
-    plots = [createdPlot];
-  }
-
+  const plots = await listPlots(fieldId);
   const historyMap = await getFieldPlotsHistory(plots);
   const seasons = hydrateFieldSeasons(fieldData, plots, historyMap);
 

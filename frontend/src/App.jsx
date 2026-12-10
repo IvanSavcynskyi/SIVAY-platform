@@ -4,10 +4,12 @@ import Home from './pages/Home/Home';
 import MyFields from './pages/MyFields/MyFields';
 import FieldDetails from './pages/MyFields/FieldDetails';
 import NewAnalysis from './pages/NewAnalysis/NewAnalysis';
+import AnalysisResults from './pages/AnalysisResults/AnalysisResults';
 import Privacy from './pages/Privacy/Privacy';
 import Terms from './pages/Terms/Terms';
 import Contacts from './pages/Contacts/Contacts';
 import Team from './pages/Team/Team';
+import Profile from './pages/Profile/Profile';
 import NotFound from './pages/NotFound/NotFound';
 
 const normalize = (pathname) => pathname.replace(/\/+$/, '') || '/';
@@ -37,6 +39,32 @@ export default function App() {
     return (
       <PublicLayout activeLink="analysis">
         <NewAnalysis />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath === '/analysis/results/demo') {
+    return (
+      <PublicLayout activeLink="analysis">
+        <AnalysisResults mode="demo" />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath === '/analysis/results') {
+    return (
+      <PublicLayout activeLink="analysis">
+        <AnalysisResults mode="by-id" analysisId={null} />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath.startsWith('/analysis/results/')) {
+    const rawId = currentPath.slice('/analysis/results/'.length);
+    const analysisId = rawId ? decodeURIComponent(rawId) : null;
+    return (
+      <PublicLayout activeLink="analysis">
+        <AnalysisResults mode="by-id" analysisId={analysisId} />
       </PublicLayout>
     );
   }
@@ -77,6 +105,14 @@ export default function App() {
     return (
       <PublicLayout activeLink="none">
         <Contacts />
+      </PublicLayout>
+    );
+  }
+
+  if (currentPath === '/profile') {
+    return (
+      <PublicLayout activeLink="profile">
+        <Profile />
       </PublicLayout>
     );
   }
