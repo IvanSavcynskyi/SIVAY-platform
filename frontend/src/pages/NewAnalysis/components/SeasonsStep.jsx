@@ -486,17 +486,41 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
         </div>
       )}
 
-      {/* State 3: Multi-plot view (Поле після поділу) — 2-column layout matching single-plot */}
+      {/* State 3: Multi-plot view (Поле після поділу) — aligned 2-column rows */}
       {isMultiPlot && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
-          {/* Left column: compact maps for each plot stacked vertically */}
-          <div className="flex min-w-0 flex-col gap-3">
-            {plots.map((p) => {
-              const pct = pctOfTotal(p.areaHa, totalArea);
-              return (
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
+            <div className="hidden lg:block" aria-hidden="true" />
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="flex flex-col gap-2">
+                <span className="text-[14px] font-bold text-brand-text">Оберіть сезон</span>
+                <SeasonTabs
+                  years={years}
+                  effectiveYear={effectiveYear}
+                  currentYear={currentYear}
+                  latestYear={latestYear}
+                  fieldSeasons={fieldSeasons}
+                  disabled={busy}
+                  layout="compact"
+                  onSelectYear={selectYear}
+                  onAddSeason={handleNewSeason}
+                />
+              </div>
+              <p className="m-0 text-[13.5px] font-semibold text-muted">
+                Поле розділено на {plots.length} {plotsWord(plots.length)} у {effectiveYear} році
+              </p>
+            </div>
+          </div>
+
+          {plots.map((p) => {
+            const pct = pctOfTotal(p.areaHa, totalArea);
+            return (
+              <div
+                key={p.id ?? p.label}
+                className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7"
+              >
                 <div
-                  key={p.id ?? p.label}
-                  className="flex flex-col gap-2.5 rounded-2xl border border-border-main bg-white p-3 shadow-card"
+                  className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-border-main bg-white p-3 shadow-card"
                   style={{ borderLeftWidth: '4px', borderLeftColor: p.color }}
                 >
                   <div className="flex items-center justify-between gap-2 px-0.5">
@@ -513,7 +537,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
 
                   <GoogleMapView
                     compact
-                    className="h-[170px] md:h-[190px]"
+                    className="min-h-[170px] flex-1 md:min-h-[190px]"
                     focus={focus}
                     badge={
                       <span className="inline-flex items-center gap-1.5">
@@ -536,65 +560,37 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                     />
                   </GoogleMapView>
                 </div>
-              );
-            })}
-          </div>
 
-          {/* Right column: season selector, per-plot crop selectors, edit & next buttons */}
-          <div className="flex min-w-0 flex-col justify-between gap-4">
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <span className="text-[14px] font-bold text-brand-text">Оберіть сезон</span>
-                <SeasonTabs
-                  years={years}
-                  effectiveYear={effectiveYear}
-                  currentYear={currentYear}
-                  latestYear={latestYear}
-                  fieldSeasons={fieldSeasons}
-                  disabled={busy}
-                  layout="compact"
-                  onSelectYear={selectYear}
-                  onAddSeason={handleNewSeason}
-                />
+                <div
+                  className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-border-main bg-white p-3.5"
+                  style={{ borderLeftWidth: '4px', borderLeftColor: p.color }}
+                >
+                  <div className="flex items-center gap-2">
+                    <PlotBadge label={p.label} size="sm" />
+                    <span className="text-[14px] font-bold text-brand-text">
+                      Ділянка {p.label} · {formatHa(p.areaHa)} ({pct}%)
+                    </span>
+                  </div>
+
+                  <CropQuickSelector
+                    id={`crop-select-${p.id}`}
+                    label={`Культура у ${effectiveYear} році`}
+                    cropsList={cropsList}
+                    value={p.cropId}
+                    busy={busy}
+                    quickCount={4}
+                    showOtherButton
+                    showStatusBadge
+                    onChange={(cropVal) => handleSavePlotCrop(p.id, cropVal)}
+                  />
+                </div>
               </div>
+            );
+          })}
 
-              <div className="flex flex-col gap-3">
-                <p className="m-0 text-[13.5px] font-semibold text-muted">
-                  Поле розділено на {plots.length} {plotsWord(plots.length)} у {effectiveYear} році
-                </p>
-                {plots.map((p) => {
-                  const pct = pctOfTotal(p.areaHa, totalArea);
-                  return (
-                    <div
-                      key={p.id ?? p.label}
-                      className="flex flex-col gap-2.5 rounded-2xl border border-border-main bg-white p-3.5"
-                      style={{ borderLeftWidth: '4px', borderLeftColor: p.color }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <PlotBadge label={p.label} size="sm" />
-                        <span className="text-[14px] font-bold text-brand-text">
-                          Ділянка {p.label} · {formatHa(p.areaHa)} ({pct}%)
-                        </span>
-                      </div>
-
-                      <CropQuickSelector
-                        id={`crop-select-${p.id}`}
-                        label={`Культура у ${effectiveYear} році`}
-                        cropsList={cropsList}
-                        value={p.cropId}
-                        busy={busy}
-                        quickCount={4}
-                        showOtherButton
-                        showStatusBadge
-                        onChange={(cropVal) => handleSavePlotCrop(p.id, cropVal)}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {canEditLayout && (
+          {canEditLayout && (
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
+              <div className="hidden lg:block" aria-hidden="true" />
               <div className="flex flex-col gap-2.5">
                 <Button variant="secondary" size="sm" className="w-full" disabled={busy} onClick={() => startEdit('split')}>
                   <span className="inline-flex items-center gap-1.5">
@@ -611,8 +607,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                   Перейти до наступного кроку
                 </Button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
