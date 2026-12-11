@@ -8,7 +8,7 @@ import { validateEmail, validateName, validateNewPassword } from './validators';
 
 const VALIDATORS = { name: validateName, email: validateEmail, password: validateNewPassword };
 
-export default function SignUpForm({ onNavigate }) {
+export default function SignUpForm({ onNavigate, onClose }) {
   const { showNotice } = useNotice();
   const { register } = useAuth();
   const { values, errors, formError, setFormError, submitting, handleChange, handleSubmit } =
@@ -18,6 +18,12 @@ export default function SignUpForm({ onNavigate }) {
     const result = await register(formValues);
 
     if (result.ok) {
+      if (result.autoLoggedIn) {
+        const displayName = result.user?.first_name || result.user?.email || formValues.email;
+        showNotice(`Акаунт створено! Вітаємо, ${displayName}!`);
+        onClose?.();
+        return;
+      }
       showNotice('Акаунт успішно створено! Тепер увійдіть у свій акаунт.');
       onNavigate('signin');
       return;

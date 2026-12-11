@@ -83,8 +83,27 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const register = useCallback(async (data) => {
-    return await signUp(data);
-  }, []);
+    const result = await signUp(data);
+    if (!result.ok) {
+      return result;
+    }
+
+    const loginResult = await login({ email: data.email, password: data.password });
+    if (loginResult.ok) {
+      return {
+        ...loginResult,
+        user: loginResult.user || result.user,
+        autoLoggedIn: true,
+      };
+    }
+
+    return {
+      ok: true,
+      user: result.user,
+      autoLoggedIn: false,
+      loginError: loginResult.message,
+    };
+  }, [login]);
 
   const logout = useCallback(() => {
     signOut();
