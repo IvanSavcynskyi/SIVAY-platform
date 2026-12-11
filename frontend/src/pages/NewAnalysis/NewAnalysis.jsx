@@ -9,7 +9,9 @@ import { submitAnalysisRequest } from '../../services/analysisApi';
 import { navigate } from '../../router/navigation';
 import { formatHa, plotsWord } from '../../utils/format';
 import { totalAreaHa } from './lib/plots';
+import { createAnalysisRunner } from './lib/analysisRunner';
 import AccordionSection from './components/AccordionSection';
+import AnalysisLoadingModal from './components/AnalysisLoadingModal';
 import CropsStep from './components/CropsStep';
 import FieldStep from './components/FieldStep';
 import SeasonsStep from './components/SeasonsStep';
@@ -46,6 +48,25 @@ export default function NewAnalysis() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [submitError, setSubmitError] = useState('');
+  const [runner] = useState(() =>
+    createAnalysisRunner({
+      submitFn: submitAnalysisRequest,
+      onSubmittingChange: setSubmitting,
+      onResult: setResult,
+      onError: setSubmitError,
+      onNavigate: navigate,
+    })
+  );
+
+  useEffect(() => {
+    if (!submitting || typeof window === 'undefined') return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [submitting]);
 
   useEffect(() => {
     if (isLoading || !isAuthenticated || !requestedFieldId) return undefined;
@@ -86,9 +107,14 @@ export default function NewAnalysis() {
       id: `analysis-step-${n}`,
       number: n,
       open,
+      disabled: submitting,
       status: open ? 'current' : done[n] ? 'complete' : 'upcoming',
-      onToggle: () => setOpenStep(open ? 0 : n),
-      onChange: () => setOpenStep(n),
+      onToggle: () => {
+        if (!submitting) setOpenStep(open ? 0 : n);
+      },
+      onChange: () => {
+        if (!submitting) setOpenStep(n);
+      },
     };
   };
 
@@ -118,32 +144,17 @@ export default function NewAnalysis() {
   };
 
   const handleSubmit = async () => {
-    if (!field || !season || submitting) return;
-    setSubmitting(true);
-    setSubmitError('');
-    try {
-      const nextResult = await submitAnalysisRequest({
-        field,
-        season,
-        plots: seasonPlots,
-        candidateCropIds: selectedCrops,
-        targetHarvestYear,
-        seasonPeriods,
-        management,
-        targetPlotIds,
-      });
-      setResult(nextResult);
-      if (nextResult?.isDemo) {
-        navigate('/analysis/results/demo');
-      } else {
-        const targetId = nextResult?.analysis_id ?? nextResult?.recommendation_id ?? nextResult?.id;
-        navigate(targetId != null ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results');
-      }
-    } catch (e) {
-      setSubmitError(e.message || 'Не вдалося виконати аналіз.');
-    } finally {
-      setSubmitting(false);
-    }
+    if (!field || !season || submitting || runner.isRunning()) return;
+    await runner.run({
+      field,
+      season,
+      plots: seasonPlots,
+      candidateCropIds: selectedCrops,
+      targetHarvestYear,
+      seasonPeriods,
+      management,
+      targetPlotIds,
+    });
   };
 
   const step2Summary = season
@@ -174,7 +185,11 @@ export default function NewAnalysis() {
         </p>
       </header>
 
-      <div className="flex flex-col gap-3.5">
+      <div
+        className={`flex flex-col gap-3.5 ${submitting ? 'pointer-events-none select-none opacity-75' : ''}`}
+        aria-busy={submitting}
+        inert={submitting ? '' : undefined}
+      >
         {preloadingField && (
           <InfoNote tone="info">Завантажуємо вибране поле та перевіряємо доступ…</InfoNote>
         )}
@@ -260,6 +275,8 @@ export default function NewAnalysis() {
           </ErrorBoundary>
         </AccordionSection>
       </div>
+
+      <AnalysisLoadingModal open={submitting} />
     </main>
   );
 }

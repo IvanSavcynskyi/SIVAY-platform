@@ -1,7 +1,7 @@
 import { IconCheck, IconChevronDown, IconChevronUp } from '../../../components/AnalysisIcons/AnalysisIcons';
 
-export default function AccordionSection({ id, number, title, summary, status, open, onToggle, onChange, children }) {
-  const locked = status === 'upcoming';
+export default function AccordionSection({ id, number, title, summary, status, open, disabled = false, onToggle, onChange, children }) {
+  const locked = status === 'upcoming' || disabled;
   const complete = status === 'complete';
 
   const shell = open
@@ -48,7 +48,12 @@ export default function AccordionSection({ id, number, title, summary, status, o
         </span>
 
         {complete && !open && (
-          <button type="button" className="hidden shrink-0 cursor-pointer text-[15px] font-semibold text-brand-dark hover:underline md:inline" onClick={onChange}>
+          <button
+            type="button"
+            disabled={locked}
+            className="hidden shrink-0 cursor-pointer text-[15px] font-semibold text-brand-dark hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline md:inline"
+            onClick={locked ? undefined : onChange}
+          >
             Змінити
           </button>
         )}
@@ -58,8 +63,8 @@ export default function AccordionSection({ id, number, title, summary, status, o
           tabIndex={-1}
           aria-hidden="true"
           disabled={locked}
-          onClick={onToggle}
-          className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full border border-border-main bg-white text-brand-text disabled:cursor-not-allowed"
+          onClick={locked ? undefined : onToggle}
+          className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full border border-border-main bg-white text-brand-text disabled:cursor-not-allowed disabled:opacity-50"
         >
           {open ? <IconChevronUp size={20} /> : <IconChevronDown size={20} />}
         </button>

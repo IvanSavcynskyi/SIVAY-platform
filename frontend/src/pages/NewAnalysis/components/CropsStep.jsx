@@ -130,7 +130,7 @@ export default function CropsStep({
             <span className="text-[14px] font-bold text-brand-text">{value}</span>
           </div>
         ))}
-        <LinkButton className="ml-auto min-h-10" onClick={onEditSeason}>Змінити</LinkButton>
+        <LinkButton className="ml-auto min-h-10" disabled={submitting} onClick={onEditSeason}>Змінити</LinkButton>
       </div>
 
       <div className="grid gap-3 rounded-2xl border border-border-soft bg-white p-4 md:grid-cols-3">
