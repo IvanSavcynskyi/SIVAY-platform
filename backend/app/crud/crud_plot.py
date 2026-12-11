@@ -12,17 +12,21 @@ from app.models.plot import Plot
 from app.models.plot_history import PlotHistory
 from app.schemas.plot import PlotCreate, PlotLayoutBatchRequest, PlotUpdate
 
+FIELD_BOUNDARY_TOLERANCE_DEG = 1e-7  
+
 
 async def validate_plot_within_field(
     db: AsyncSession, *, geom_expr, field_id: int
 ) -> bool:
     """Перевіряє через PostGIS (ST_CoveredBy), чи знаходиться ділянка в межах батьківського поля."""
-    stmt = select(func.ST_CoveredBy(geom_expr, Field.geom)).where(
-        Field.id == field_id
-    )
+    stmt = select(
+        func.ST_CoveredBy(
+            geom_expr,
+            func.ST_Buffer(Field.geom, FIELD_BOUNDARY_TOLERANCE_DEG),
+        )
+    ).where(Field.id == field_id)
     result = await db.execute(stmt)
     return bool(result.scalar())
-
 
 async def validate_plots_do_not_overlap(
     db: AsyncSession, *, geom_exprs: list

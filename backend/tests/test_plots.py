@@ -313,3 +313,61 @@ async def test_atomic_batch_layout_per_year_and_rollback(
     )
     labels_2026 = [p["label"] for p in plots_2026_after.json()]
     assert labels_2026 == ["A", "B"]
+@pytest.mark.asyncio
+async def test_batch_layout_allows_float64_epsilon_on_diagonal_boundary(
+    async_client: AsyncClient, auth_headers: dict
+):
+    """Допускає похибку float64 (~1e-12°) на діагональній межі, але блокує реальний вихід."""
+    diagonal_field = {
+        "type": "Polygon",
+        "coordinates": [[[30.0, 50.0], [30.1, 50.0], [30.1, 50.1], [30.0, 50.0]]],
+    }
+    field_resp = await async_client.post(
+        "/api/v1/fields/",
+        json={"name": "Діагональне поле", "geom": diagonal_field},
+        headers=auth_headers,
+    )
+    assert field_resp.status_code == 201, field_resp.text
+    field_id = field_resp.json()["id"]
+
+    # Імітуємо мікрозсув точки перетину на 1e-12° назовні від діагоналі (30.0,50.0)->(30.1,50.1)
+    eps = 1e-12
+    split_a = {
+        "type": "Polygon",
+        "coordinates": [
+            [[30.0, 50.0], [30.05, 50.0], [30.05 - eps, 50.05 + eps], [30.0, 50.0]]
+        ],
+    }
+    split_b = {
+        "type": "Polygon",
+        "coordinates": [
+            [[30.05, 50.0], [30.1, 50.0], [30.1, 50.1], [30.05 - eps, 50.05 + eps], [30.05, 50.0]]
+        ],
+    }
+
+    ok_resp = await async_client.put(
+        f"/api/v1/fields/{field_id}/plots/batch",
+        json={
+            "year": 2026,
+            "plots": [
+                {"label": "A", "geom": split_a},
+                {"label": "B", "geom": split_b},
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+
+  
+    real_outside = {
+        "type": "Polygon",
+        "coordinates": [
+            [[30.0, 50.0], [30.05, 50.0], [30.05 - 1e-4, 50.05 + 1e-4], [30.0, 50.0]]
+        ],
+    }
+    fail_resp = await async_client.put(
+        f"/api/v1/fields/{field_id}/plots/batch",
+        json={"year": 2026, "plots": [{"label": "A", "geom": real_outside}]},
+        headers=auth_headers,
+    )
+    assert fail_resp.status_code == 400
