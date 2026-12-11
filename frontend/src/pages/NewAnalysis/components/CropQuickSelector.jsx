@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { IconCheck, IconPlus, IconSprout } from '../../../components/AnalysisIcons/AnalysisIcons';
+import { IconCheck, IconPlus } from '../../../components/AnalysisIcons/AnalysisIcons';
 import { INPUT_CLASS } from './ui';
 
 export default function CropQuickSelector({
@@ -46,14 +46,13 @@ export default function CropQuickSelector({
       )}
 
       <div className="relative">
-        <IconSprout size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-brand-dark" />
         <select
           ref={selectRef}
           id={id}
           disabled={busy}
           value={currentValue}
           onChange={handleSelectChange}
-          className={`${INPUT_CLASS} h-11 pl-10 pr-8 text-[14px] disabled:cursor-not-allowed disabled:opacity-60`}
+          className={`${INPUT_CLASS} h-11 pr-8 text-[14px] disabled:cursor-not-allowed disabled:opacity-60`}
         >
           <option value="">Оберіть культуру зі списку…</option>
           {cropsList.map((c) => (
@@ -75,14 +74,13 @@ export default function CropQuickSelector({
                 disabled={busy}
                 aria-pressed={active}
                 onClick={() => handleQuickClick(c.id)}
-                className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`inline-flex min-h-9 cursor-pointer items-center justify-center rounded-full border px-3 py-1 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                   active
                     ? 'border-brand bg-brand-tint text-brand-dark'
                     : 'border-border-main bg-white text-brand-text hover:border-brand'
                 }`}
               >
-                <IconSprout size={14} className={active ? 'text-brand-dark' : 'text-muted'} />
-                <span>{c.name}</span>
+                {c.name}
               </button>
             );
           })}
