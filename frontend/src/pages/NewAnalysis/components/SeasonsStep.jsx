@@ -489,27 +489,24 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
       {/* State 3: Multi-plot view (Поле після поділу) — aligned 2-column rows */}
       {isMultiPlot && (
         <div className="flex flex-col gap-4">
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
-            <div className="hidden lg:block" aria-hidden="true" />
-            <div className="flex min-w-0 flex-col gap-3">
-              <div className="flex flex-col gap-2">
-                <span className="text-[14px] font-bold text-brand-text">Оберіть сезон</span>
-                <SeasonTabs
-                  years={years}
-                  effectiveYear={effectiveYear}
-                  currentYear={currentYear}
-                  latestYear={latestYear}
-                  fieldSeasons={fieldSeasons}
-                  disabled={busy}
-                  layout="compact"
-                  onSelectYear={selectYear}
-                  onAddSeason={handleNewSeason}
-                />
-              </div>
-              <p className="m-0 text-[13.5px] font-semibold text-muted">
-                Поле розділено на {plots.length} {plotsWord(plots.length)} у {effectiveYear} році
-              </p>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-col gap-2">
+              <span className="text-[14px] font-bold text-brand-text">Оберіть сезон</span>
+              <SeasonTabs
+                years={years}
+                effectiveYear={effectiveYear}
+                currentYear={currentYear}
+                latestYear={latestYear}
+                fieldSeasons={fieldSeasons}
+                disabled={busy}
+                layout="compact"
+                onSelectYear={selectYear}
+                onAddSeason={handleNewSeason}
+              />
             </div>
+            <p className="m-0 text-[13.5px] font-semibold text-muted">
+              Поле розділено на {plots.length} {plotsWord(plots.length)} у {effectiveYear} році
+            </p>
           </div>
 
           {plots.map((p) => {
@@ -589,24 +586,21 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
           })}
 
           {canEditLayout && (
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
-              <div className="hidden lg:block" aria-hidden="true" />
-              <div className="flex flex-col gap-2.5">
-                <Button variant="secondary" size="sm" className="w-full" disabled={busy} onClick={() => startEdit('split')}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <IconPencil size={15} />
-                    <span>Редагувати поділ</span>
-                  </span>
-                </Button>
-                <Button
-                  className="h-[52px] w-full text-base"
-                  arrow
-                  disabled={busy}
-                  onClick={() => onConfirm(targetSeasonYear)}
-                >
-                  Перейти до наступного кроку
-                </Button>
-              </div>
+            <div className="mx-auto grid w-full max-w-[760px] grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+              <Button variant="secondary" className="h-[52px] w-full text-base" disabled={busy} onClick={() => startEdit('split')}>
+                <span className="inline-flex items-center gap-1.5">
+                  <IconPencil size={16} />
+                  <span>Редагувати поділ</span>
+                </span>
+              </Button>
+              <Button
+                className="h-[52px] w-full text-base"
+                arrow
+                disabled={busy}
+                onClick={() => onConfirm(targetSeasonYear)}
+              >
+                Перейти до наступного кроку
+              </Button>
             </div>
           )}
         </div>
