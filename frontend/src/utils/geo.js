@@ -167,50 +167,53 @@ export function splitPolygonByLine(path, a, b) {
   if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng) || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) return null;
   const valid = path.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (valid.length < 3) return null;
-  const { toXY, toLL } = makeProjector(valid);
-  const pts = valid.map(toXY);
+  const { toXY } = makeProjector(valid);
   const A = toXY(a);
   const B = toXY(b);
-  const dx = B.x - A.x;
-  const dy = B.y - A.y;
-  if (Math.hypot(dx, dy) < 0.5) return null;
-  const side = pts.map((p) => {
-    const s = dx * (p.y - A.y) - dy * (p.x - A.x);
-    return s === 0 ? 1e-9 : s;
+  if (Math.hypot(B.x - A.x, B.y - A.y) < 0.5) return null;
+
+  const dlng = b.lng - a.lng;
+  const dlat = b.lat - a.lat;
+  const side = valid.map((p) => {
+    const s = dlng * (p.lat - a.lat) - dlat * (p.lng - a.lng);
+    return s === 0 ? 1e-15 : s;
   });
-  const n = pts.length;
+  const n = valid.length;
   const crossings = [];
   for (let i = 0; i < n; i += 1) {
     const j = (i + 1) % n;
     if (side[i] > 0 !== side[j] > 0) {
-      const t = side[i] / (side[i] - side[j]);
+      const t = Math.max(0, Math.min(1, side[i] / (side[i] - side[j])));
       crossings.push({
         edge: i,
-        pt: { x: pts[i].x + t * (pts[j].x - pts[i].x), y: pts[i].y + t * (pts[j].y - pts[i].y) },
+        pt: {
+          lat: valid[i].lat + t * (valid[j].lat - valid[i].lat),
+          lng: valid[i].lng + t * (valid[j].lng - valid[i].lng),
+        },
       });
     }
   }
   if (crossings.length !== 2) return null;
   const [c1, c2] = crossings;
-  const len2 = dx * dx + dy * dy;
-  const u1 = ((c1.pt.x - A.x) * dx + (c1.pt.y - A.y) * dy) / len2;
-  const u2 = ((c2.pt.x - A.x) * dx + (c2.pt.y - A.y) * dy) / len2;
+  const len2 = dlng * dlng + dlat * dlat;
+  const u1 = ((c1.pt.lng - a.lng) * dlng + (c1.pt.lat - a.lat) * dlat) / len2;
+  const u2 = ((c2.pt.lng - a.lng) * dlng + (c2.pt.lat - a.lat) * dlat) / len2;
   const minU = Math.min(u1, u2);
   const maxU = Math.max(u1, u2);
   if (maxU < -0.05 || minU > 1.05) return null;
 
   const ring1 = [c1.pt];
-  for (let k = c1.edge + 1; k <= c2.edge; k += 1) ring1.push(pts[k]);
+  for (let k = c1.edge + 1; k <= c2.edge; k += 1) ring1.push({ lat: valid[k].lat, lng: valid[k].lng });
   ring1.push(c2.pt);
   const ring2 = [c2.pt];
   let k = (c2.edge + 1) % n;
   for (;;) {
-    ring2.push(pts[k]);
+    ring2.push({ lat: valid[k].lat, lng: valid[k].lng });
     if (k === c1.edge) break;
     k = (k + 1) % n;
   }
   ring2.push(c1.pt);
-  const out = [ring1.map(toLL), ring2.map(toLL)];
+  const out = [ring1, ring2];
   if (out.some((r) => polygonAreaHa(r) < 0.005)) return null;
   return out;
 }

@@ -88,6 +88,11 @@ test('3. splitPlotsByLine: splits polygon into two parts and conserves total are
   const origArea = plot.areaHa;
   const splitTotal = totalAreaHa(plots);
   assert.ok(Math.abs(origArea - splitTotal) < 0.01, 'Total area must be conserved');
+
+  // Original outer vertices must be preserved bit-for-bit without projection drift
+  const origSet = new Set(plot.path.map((p) => `${p.lat},${p.lng}`));
+  const preservedVertices = [...plots[0].path, ...plots[1].path].filter((p) => origSet.has(`${p.lat},${p.lng}`));
+  assert.equal(preservedVertices.length, plot.path.length);
 });
 
 test('4. splitPlotsByLine: splits multiple plots crossed by the same line', () => {
