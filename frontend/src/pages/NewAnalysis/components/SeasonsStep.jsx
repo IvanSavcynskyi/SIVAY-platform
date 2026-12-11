@@ -96,7 +96,6 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
   const editPlotsRef = useRef([]);
   const [tool, setTool] = useState('split');
   const [mergeSel, setMergeSel] = useState(NO_IDS);
-  const [newSeasonMode, setNewSeasonMode] = useState('copy');
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState(() => {
@@ -226,15 +225,18 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     return true;
   };
 
-  const handleNewSeason = () =>
-    run(async () => {
+  const handleNewSeason = () => {
+    if (busy) return;
+    setNotice(null);
+    return run(async () => {
       const targetYear = earliestYear - 1;
-      const updated = await createSeason(field, { mode: newSeasonMode, year: targetYear });
+      const updated = await createSeason(field, { mode: 'single', year: targetYear });
       onFieldChange(updated);
       setActiveYear(targetYear);
       setMode('view');
       info(`Сезон ${targetYear} створено. Попередні сезони лишилися без змін.`);
     });
+  };
 
   const selectedIds = editing && tool === 'merge' ? mergeSel : NO_IDS;
   const interactive = editing && (tool === 'merge' || tool === 'delete');
@@ -245,45 +247,6 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Mode: Add previous season */}
-      {mode === 'newSeason' && (
-        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-2xl border border-border-main bg-white p-5">
-          <div>
-            <h3 className="m-0 text-lg font-bold text-brand-text">Додати попередній сезон {earliestYear - 1}</h3>
-            <p className="m-0 mt-1 text-[14px] leading-[1.5] text-muted">
-              Кожен сезон має власну геометрію ділянок та історію культур. Попередні сезони не зміняться.
-            </p>
-          </div>
-          {[
-            ['copy', `Скопіювати розбивку найближчого сезону (${earliestYear})`, 'Ті самі межі ділянок, але без записів культур — далі їх можна змінити.'],
-            ['single', 'Одне поле без поділу', 'Весь контур поля як одна ділянка.'],
-          ].map(([id, title, text]) => (
-            <label
-              key={id}
-              className={`flex min-h-[64px] cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors ${
-                newSeasonMode === id ? 'border-brand bg-brand-tint' : 'border-border-main bg-white hover:border-brand/60'
-              }`}
-            >
-              <input
-                type="radio"
-                name="new-season-mode"
-                className="mt-1 h-4 w-4 accent-[#19c463]"
-                checked={newSeasonMode === id}
-                onChange={() => setNewSeasonMode(id)}
-              />
-              <span>
-                <span className="block text-[15px] font-bold text-brand-text">{title}</span>
-                <span className="block text-[13px] leading-[1.5] text-muted">{text}</span>
-              </span>
-            </label>
-          ))}
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
-            <Button size="sm" disabled={busy} onClick={handleNewSeason}>{busy ? 'Створюємо…' : 'Створити сезон'}</Button>
-          </div>
-        </div>
-      )}
-
       {/* State 1: Single plot (Поле без поділу) */}
       {isSinglePlot && singlePlot && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
@@ -316,10 +279,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                   disabled={busy}
                   layout="compact"
                   onSelectYear={selectYear}
-                  onAddSeason={() => {
-                    setMode('newSeason');
-                    setNotice(null);
-                  }}
+                  onAddSeason={handleNewSeason}
                 />
               </div>
 
@@ -594,10 +554,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                   disabled={busy}
                   layout="compact"
                   onSelectYear={selectYear}
-                  onAddSeason={() => {
-                    setMode('newSeason');
-                    setNotice(null);
-                  }}
+                  onAddSeason={handleNewSeason}
                 />
               </div>
 
@@ -627,6 +584,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                         value={p.cropId}
                         busy={busy}
                         quickCount={4}
+                        showOtherButton
                         showStatusBadge
                         onChange={(cropVal) => handleSavePlotCrop(p.id, cropVal)}
                       />

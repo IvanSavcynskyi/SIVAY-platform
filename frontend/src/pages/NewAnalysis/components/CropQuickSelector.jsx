@@ -32,6 +32,19 @@ export default function CropQuickSelector({
     }
   };
 
+  const handleOtherClick = () => {
+    const selectEl = selectRef.current;
+    if (!selectEl) return;
+    selectEl.focus();
+    if (typeof selectEl.showPicker === 'function') {
+      try {
+        selectEl.showPicker();
+      } catch {
+        // Fallback to focus when showPicker is unavailable in the browser context
+      }
+    }
+  };
+
   return (
     <div className="flex flex-col gap-2.5">
       {(label || sublabel) && (
@@ -89,7 +102,7 @@ export default function CropQuickSelector({
             <button
               type="button"
               disabled={busy}
-              onClick={() => selectRef.current?.focus()}
+              onClick={handleOtherClick}
               className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-dashed border-border-main bg-white px-3 py-1 text-[13px] font-semibold text-muted transition-colors hover:border-brand hover:text-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               <IconPlus size={14} />
