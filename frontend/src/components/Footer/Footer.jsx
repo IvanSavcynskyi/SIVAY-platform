@@ -2,8 +2,6 @@ import AppLink from '../AppLink/AppLink';
 import Icon from '../Icon/Icon';
 import { ABOUT_LINK, INFO_LINKS, NAV_LINKS } from '../../constants/siteLinks';
 
-const FOOTER_NAV_LINKS = NAV_LINKS.filter((link) => link.id !== 'profile');
-
 const TEAM_MEMBERS = Array.from({ length: 7 }, (_, index) => ({
   id: index + 1,
   name: `Учасник ${index + 1}`,
@@ -35,7 +33,7 @@ export default function Footer() {
             <nav className="flex min-w-0 flex-[0_0_120px] flex-col gap-2.5 md:flex-initial md:gap-3.5" aria-label="Навігація у футері">
               <h2 className="m-0 text-xs font-bold tracking-[0.8px] text-brand-dark uppercase md:text-[13px]">Навігація</h2>
               <ul className="m-0 flex list-none flex-col gap-2.5 p-0 md:gap-3.5">
-                {FOOTER_NAV_LINKS.map((link) => (
+                {NAV_LINKS.map((link) => (
                   <li key={link.id}>
                     <AppLink
                       href={link.href}
