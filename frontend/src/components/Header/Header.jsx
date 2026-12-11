@@ -9,6 +9,7 @@ import { NAV_LINKS } from '../../constants/siteLinks';
 
 const WIDE_SCREEN_QUERY = '(min-width: 768px)';
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled])';
+const HEADER_NAV_LINKS = NAV_LINKS.filter((link) => link.id !== 'profile');
 
 export default function Header({ activeLink = 'home' }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -186,7 +187,7 @@ export default function Header({ activeLink = 'home' }) {
 
           <nav className="md:order-3 md:flex-[1_0_100%] xl:order-none xl:mr-8 xl:flex-none" aria-label="Основна навігація">
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 md:flex-row md:items-center md:justify-between xl:justify-start xl:gap-2">
-              {NAV_LINKS.map((link) => {
+              {HEADER_NAV_LINKS.map((link) => {
                 const isActive = link.id === activeLink;
 
                 const linkClasses = [
