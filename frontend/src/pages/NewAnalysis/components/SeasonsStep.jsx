@@ -2,29 +2,51 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../../../components/Button/Button';
 import GoogleMapView from '../../../components/GoogleMap/GoogleMapView';
 import { DrawLineLayer, FieldBoundaryLayer, PlotsLayer } from '../../../components/GoogleMap/MapLayers';
-import { CROPS, getCropName } from '../../../constants/crops';
+import {
+  IconArrowLeft,
+  IconInfo,
+  IconPencil,
+  IconPlus,
+  IconScissors,
+  IconTrash,
+} from '../../../components/AnalysisIcons/AnalysisIcons';
+import { CROPS } from '../../../constants/crops';
 import { listCrops } from '../../../services/cropsApi';
 import { createSeason, saveCropRecord, saveSeasonLayout } from '../../../services/analysisApi';
 import { formatHa, plotsWord } from '../../../utils/format';
 import { pathBounds } from '../../../utils/geo';
 import { MAX_PLOTS, mergePlots, movePlotVertex, removePlot, splitPlotsByLine, totalAreaHa, withColors } from '../lib/plots';
-import { Chip, INPUT_CLASS, InfoNote, PlotBadge } from './ui';
+import CropQuickSelector from './CropQuickSelector';
+import SeasonTabs from './SeasonTabs';
+import { Chip, InfoNote, PlotBadge } from './ui';
 
-const TOOLS = [
-  ['split', 'Лінія розрізу'],
-  ['merge', 'Об’єднати ділянки'],
+const EDIT_TOOLS = [
+  ['split', 'Лінією на карті'],
   ['boundaries', 'Редагувати межі'],
-  ['delete', 'Видалити ділянку'],
+  ['merge', 'Об’єднати'],
+  ['delete', 'Видалити'],
 ];
 const NO_IDS = [];
 
+const TOOL_HINTS = {
+  split: 'Проведіть лінію для поділу поля або перетягніть маркери',
+  boundaries: 'Перетягуйте точки меж між ділянками. Зовнішня межа поля незмінна.',
+  merge: 'Оберіть на карті дві сусідні ділянки та натисніть «Об’єднати вибрані».',
+  delete: 'Натисніть ділянку на карті або кнопку видалення у списку.',
+};
+
 function Legend() {
   return (
-    <div className="rounded-xl bg-white px-3 py-2 text-[12px] font-semibold text-brand-text shadow-[0_3px_5px_rgba(8,46,32,0.1)]">
+    <div className="rounded-xl bg-white/95 px-3 py-2 text-[12px] font-semibold text-brand-text shadow-[0_3px_5px_rgba(8,46,32,0.1)]">
       <div className="flex items-center gap-2"><span className="h-[3px] w-4 rounded bg-brand" />Межа поля</div>
       <div className="mt-1 flex items-center gap-2"><span className="h-3 w-4 rounded-sm bg-[#bfd4fb]" />Ділянки сезону</div>
     </div>
   );
+}
+
+function pctOfTotal(areaHa, total) {
+  if (!Number.isFinite(areaHa) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.round((areaHa / total) * 100);
 }
 
 export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
@@ -53,8 +75,6 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
   const season = field?.seasons?.[effectiveYear] || null;
   const canEditLayout = Boolean(season);
   const [mode, setMode] = useState('view');
-  const [cropPlotId, setCropPlotId] = useState(null);
-  const [cropDraft, setCropDraft] = useState('');
   const [cropsList, setCropsList] = useState(CROPS);
 
   useEffect(() => {
@@ -73,7 +93,6 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     };
   }, []);
 
-  const cropNameOf = (id) => getCropName(id, cropsList);
   const [editPlots, setEditPlots] = useState([]);
   const editPlotsRef = useRef([]);
   const [tool, setTool] = useState('split');
@@ -95,7 +114,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     () => withColors(editing ? editPlots : seasonPlots),
     [editing, editPlots, seasonPlots]
   );
-  const cropPlot = plots.find((p) => String(p.id) === String(cropPlotId));
+
+  const totalArea = useMemo(() => totalAreaHa(plots), [plots]);
 
   const setEdit = (next) => {
     editPlotsRef.current = next;
@@ -124,48 +144,37 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     }
   };
 
-  const openCrop = (plotId) => {
-    const plot = seasonPlots.find((p) => String(p.id) === String(plotId));
-    if (!plot) return;
-    setCropPlotId(plotId);
-    setCropDraft(plot.cropId != null ? String(plot.cropId) : '');
-    setMode('crop');
+  const handleSavePlotCrop = (plotId, cropVal) =>
+    run(async () => {
+      const updated = await saveCropRecord(field, effectiveYear, plotId, cropVal ?? null);
+      onFieldChange(updated);
+      setNotice(null);
+    });
+
+  const startEdit = (initialTool = 'split') => {
+    setEdit(seasonPlots.map((p) => ({ ...p })));
+    setTool(initialTool);
+    setMergeSel(NO_IDS);
+    setMode('edit');
     setNotice(null);
   };
 
-  const saveCrop = () =>
-    run(async () => {
-      const cropVal = cropDraft ? (Number(cropDraft) || cropDraft) : null;
-      onFieldChange(await saveCropRecord(field, effectiveYear, cropPlotId, cropVal));
-      setMode('view');
-      info(`Запис культури для ділянки ${cropPlot?.label || ''} збережено.`);
-    });
-
-  const startEdit = () => {
-    setEdit(seasonPlots.map((p) => ({ ...p })));
-    setTool('split');
-    setMergeSel(NO_IDS);
-    setMode('edit');
-    info('Проведіть лінію через поле: клацніть у двох місцях. Лінія розділить усі ділянки, які перетинає.');
+  const cancelEdit = () => {
+    setMode('view');
+    setNotice(null);
   };
 
   const confirmEdit = () =>
     run(async () => {
       onFieldChange(await saveSeasonLayout(field, effectiveYear, editPlotsRef.current));
       setMode('view');
-      info(`Розбивку сезону ${effectiveYear} збережено. Інші сезони не змінено.`);
+      info(`Поділ сезону ${effectiveYear} збережено. Інші сезони не змінено.`);
     });
 
   const pickTool = (next) => {
     setTool(next);
     setMergeSel(NO_IDS);
-    const hints = {
-      split: 'Клацніть у двох місцях карти — лінія розділить усі ділянки, які вона перетинає.',
-      merge: 'Оберіть на карті дві сусідні ділянки та натисніть «Об’єднати вибрані».',
-      boundaries: 'Перетягуйте точки меж між ділянками. Зовнішня межа поля незмінна.',
-      delete: 'Натисніть ділянку на карті або «Видалити» у списку. Ділянки із записом культури видалити не можна.',
-    };
-    info(hints[next]);
+    setNotice(null);
   };
 
   const handleSplit = (a, b) => {
@@ -198,10 +207,13 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
   };
 
   const handlePlotClick = (id) => {
-    if (mode === 'view' || mode === 'crop') return openCrop(id);
     if (!editing) return undefined;
     if (tool === 'delete') return handleDelete(id);
-    if (tool === 'merge') return setMergeSel((sel) => (sel.includes(id) ? sel.filter((s) => s !== id) : sel.length >= 2 ? [sel[1], id] : [...sel, id]));
+    if (tool === 'merge') {
+      return setMergeSel((sel) =>
+        sel.includes(id) ? sel.filter((s) => s !== id) : sel.length >= 2 ? [sel[1], id] : [...sel, id]
+      );
+    }
     return undefined;
   };
 
@@ -225,228 +237,417 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
       info(`Сезон ${targetYear} створено. Попередні сезони лишилися без змін.`);
     });
 
-  const otherYears = years.filter((y) => y !== effectiveYear).reverse();
-  const summarize = (y) => {
-    const s = field?.seasons?.[y];
-    if (!s || !Array.isArray(s.plots)) return '—';
-    return s.plots.map((p) => `${p.label} — ${cropNameOf(p.cropId) ?? '—'}`).join(' · ');
-  };
-  const selectedIds = mode === 'crop' && cropPlotId ? [cropPlotId] : editing && tool === 'merge' ? mergeSel : NO_IDS;
-  const interactive = mode === 'view' || mode === 'crop' || (editing && (tool === 'merge' || tool === 'delete'));
+  const selectedIds = editing && tool === 'merge' ? mergeSel : NO_IDS;
+  const interactive = editing && (tool === 'merge' || tool === 'delete');
+  const isSinglePlot = mode === 'view' && plots.length <= 1;
+  const isMultiPlot = mode === 'view' && plots.length > 1;
+  const singlePlot = plots[0] || null;
+  const availableEditTools = plots.length > 1 ? EDIT_TOOLS : EDIT_TOOLS.slice(0, 2);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-[13px] font-semibold text-muted">Сезон</span>
-          <div role="tablist" aria-label="Сезон" className="flex flex-1 gap-1 rounded-[14px] border border-border-soft bg-surface-panel p-1 md:flex-none">
-            {years.map((y) => (
-              <button
-                key={y}
-                type="button"
-                role="tab"
-                aria-selected={y === effectiveYear}
-                disabled={editing}
-                onClick={() => selectYear(y)}
-                className={`h-10 flex-1 cursor-pointer rounded-[10px] px-4 text-[15px] disabled:cursor-not-allowed md:flex-none ${
-                  y === effectiveYear ? 'border border-[#bbf7d0] bg-brand-tint font-bold text-brand-dark' : 'border border-transparent font-semibold text-muted'
-                }`}
-              >
-                {y}
-              </button>
-            ))}
+      {/* Mode: Add previous season */}
+      {mode === 'newSeason' && (
+        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-2xl border border-border-main bg-white p-5">
+          <div>
+            <h3 className="m-0 text-lg font-bold text-brand-text">Додати попередній сезон {earliestYear - 1}</h3>
+            <p className="m-0 mt-1 text-[14px] leading-[1.5] text-muted">
+              Кожен сезон має власну геометрію ділянок та історію культур. Попередні сезони не зміняться.
+            </p>
           </div>
-        </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="w-full md:w-auto"
-          disabled={editing || busy}
-          onClick={() => {
-            setMode('newSeason');
-            setNotice(null);
-          }}
-        >
-          Додати попередній сезон
-        </Button>
-      </div>
-
-      {editing && (
-        <div className="flex flex-wrap gap-2" role="toolbar" aria-label="Інструменти розбивки">
-          {TOOLS.map(([id, label]) => (
-            <Chip key={id} active={tool === id} onClick={() => pickTool(id)}>{label}</Chip>
+          {[
+            ['copy', `Скопіювати розбивку найближчого сезону (${earliestYear})`, 'Ті самі межі ділянок, але без записів культур — далі їх можна змінити.'],
+            ['single', 'Одне поле без поділу', 'Весь контур поля як одна ділянка.'],
+          ].map(([id, title, text]) => (
+            <label
+              key={id}
+              className={`flex min-h-[64px] cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors ${
+                newSeasonMode === id ? 'border-brand bg-brand-tint' : 'border-border-main bg-white hover:border-brand/60'
+              }`}
+            >
+              <input
+                type="radio"
+                name="new-season-mode"
+                className="mt-1 h-4 w-4 accent-[#19c463]"
+                checked={newSeasonMode === id}
+                onChange={() => setNewSeasonMode(id)}
+              />
+              <span>
+                <span className="block text-[15px] font-bold text-brand-text">{title}</span>
+                <span className="block text-[13px] leading-[1.5] text-muted">{text}</span>
+              </span>
+            </label>
           ))}
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
+            <Button size="sm" disabled={busy} onClick={handleNewSeason}>{busy ? 'Створюємо…' : 'Створити сезон'}</Button>
+          </div>
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-7">
-        <GoogleMapView
-          className="h-[340px] md:h-[440px] xl:h-[520px]"
-          focus={focus}
-          badge={editing ? 'Межа поля — незмінна' : 'Межа поля — постійна'}
-          legend={<Legend />}
-          ariaLabel={`Карта ділянок сезону ${effectiveYear}`}
-        >
-          <FieldBoundaryLayer path={field.boundary} showVertices />
-          <PlotsLayer
-            plots={plots}
-            selectedIds={selectedIds}
-            interactive={interactive}
-            editable={editing && tool === 'boundaries'}
-            onPlotClick={handlePlotClick}
-            onVertexMove={handleVertexMove}
-            onStructureChange={() => error('Додавати чи видаляти точки не можна — лише переміщувати наявні.')}
-          />
-          {editing && tool === 'split' && <DrawLineLayer onComplete={handleSplit} />}
-        </GoogleMapView>
+      {/* State 1: Single plot (Поле без поділу) */}
+      {isSinglePlot && singlePlot && (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,1fr)] xl:gap-7">
+          <GoogleMapView
+            className="h-[340px] md:h-[440px] xl:h-[500px]"
+            focus={focus}
+            badge="Межа поля — постійна"
+            legend={<Legend />}
+            ariaLabel={`Карта поля сезону ${effectiveYear}`}
+          >
+            <FieldBoundaryLayer path={field.boundary} showVertices />
+            <PlotsLayer
+              plots={plots}
+              selectedIds={NO_IDS}
+              interactive={false}
+              getPlotLabel={() => `${field.name} · ${formatHa(singlePlot.areaHa)}`}
+            />
+          </GoogleMapView>
 
-        <div className="flex min-w-0 flex-col gap-3">
-          {mode === 'view' && (
-            <>
-              <div>
-                <h3 className="m-0 text-lg font-bold text-brand-text">Ділянки сезону {effectiveYear}</h3>
-                <p className="m-0 mt-0.5 text-[14px] text-muted">{plots.length} {plotsWord(plots.length)} · {formatHa(totalAreaHa(plots))}</p>
-              </div>
-              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-                {plots.map((p) => (
-                  <li key={p.id ?? p.label} className="flex min-h-[56px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
-                    <PlotBadge label={p.label} />
-                    <div className="min-w-0 flex-1">
-                      <div className={`truncate text-[15px] font-semibold ${p.cropId ? 'text-brand-text' : 'text-muted'}`}>{cropNameOf(p.cropId) ?? 'Культуру не вказано'}</div>
-                      <div className="text-[13px] text-muted">{formatHa(p.areaHa)}</div>
-                    </div>
-                    <button type="button" className="min-h-10 cursor-pointer px-1 text-[14px] font-bold text-brand-dark hover:underline" onClick={() => openCrop(p.id)}>Змінити</button>
-                  </li>
-                ))}
-              </ul>
-              <InfoNote tone="success">
-                <strong>Межі ділянок — окремо для кожного року</strong>
-                <br />
-                <span className="text-muted">Однакові літери в різні роки — різні території. Історичні розбивки не змінюються автоматично.</span>
-              </InfoNote>
-              {canEditLayout && (
-                <div className="flex flex-col gap-2.5">
-                  <Button variant="secondary" size="sm" className="w-full" onClick={startEdit}>Редагувати розбивку</Button>
-                  <Button className="h-[52px] w-full text-base" arrow onClick={() => onConfirm(targetSeasonYear)}>Перейти до наступного кроку</Button>
-                </div>
-              )}
-            </>
-          )}
-
-          {mode === 'crop' && cropPlot && (
-            <>
-              <div>
-                <h3 className="m-0 text-lg font-bold text-brand-text">Культура ділянки {cropPlot.label} · {effectiveYear}</h3>
-                <p className="m-0 mt-0.5 text-[14px] text-muted">{formatHa(cropPlot.areaHa)} · запис належить сезону {effectiveYear} та цій ділянці.</p>
-              </div>
+          <div className="flex min-w-0 flex-col justify-between gap-4">
+            <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-2">
-                <label htmlFor="crop-select" className="text-[13px] font-semibold text-brand-text">Культура, що росла в сезоні {effectiveYear}</label>
-                <select id="crop-select" className={INPUT_CLASS} value={cropDraft} onChange={(e) => setCropDraft(e.target.value)}>
-                  <option value="">Не вказано</option>
-                  {cropsList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <span className="text-[14px] font-bold text-brand-text">Оберіть сезон</span>
+                <SeasonTabs
+                  years={years}
+                  effectiveYear={effectiveYear}
+                  currentYear={currentYear}
+                  latestYear={latestYear}
+                  fieldSeasons={fieldSeasons}
+                  disabled={busy}
+                  layout="compact"
+                  onSelectYear={selectYear}
+                  onAddSeason={() => {
+                    setMode('newSeason');
+                    setNotice(null);
+                  }}
+                />
               </div>
-              <div className="flex flex-wrap gap-2">
-                {cropsList.slice(0, 8).map((c) => (
-                  <Chip key={c.id} active={String(cropDraft) === String(c.id)} onClick={() => setCropDraft(String(cropDraft) === String(c.id) ? '' : String(c.id))}>{c.name}</Chip>
-                ))}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={saveCrop}>{busy ? 'Зберігаємо…' : 'Зберегти'}</Button>
-              </div>
-              {otherYears.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <h4 className="m-0 text-[13px] font-bold text-brand-text">Записи інших сезонів</h4>
-                  {otherYears.map((y) => (
-                    <div key={y} className="flex items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-bold text-brand-text">{y} · {field?.seasons?.[y]?.plots?.length || 0} {plotsWord(field?.seasons?.[y]?.plots?.length || 0)}</div>
-                        <div className="truncate text-[13px] text-muted">{summarize(y)}</div>
-                      </div>
-                      <button type="button" className="min-h-10 cursor-pointer px-1 text-[13px] font-bold text-brand-dark hover:underline" onClick={() => selectYear(y)}>Переглянути</button>
+
+              <CropQuickSelector
+                id={`crop-select-${singlePlot.id}`}
+                label={`Яка культура росла у ${effectiveYear} році?`}
+                sublabel={`Вкажіть культуру для всього поля (${formatHa(singlePlot.areaHa)})`}
+                cropsList={cropsList}
+                value={singlePlot.cropId}
+                busy={busy}
+                quickCount={6}
+                showOtherButton
+                onChange={(cropVal) => handleSavePlotCrop(singlePlot.id, cropVal)}
+              />
+
+              {canEditLayout && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-border-main bg-surface-alt/60 p-4">
+                  <div className="flex items-start gap-2.5">
+                    <IconInfo size={18} className="mt-0.5 text-muted" />
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-[14px] font-bold text-brand-text">
+                        Чи розділяли культури на цьому полі у {effectiveYear} році?
+                      </p>
+                      <p className="m-0 mt-1 text-[13px] leading-[1.45] text-muted">
+                        Якщо на різних частинах поля росли різні культури, ви можете поділити поле на окремі ділянки.
+                      </p>
                     </div>
-                  ))}
-                  <p className="m-0 text-[12.5px] leading-[1.5] text-muted">Літери ділянок у різних роках — різні території, тому записи не об’єднуються.</p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    className="w-full"
+                    onClick={() => startEdit('split')}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <IconScissors size={16} />
+                      <span>Поділити поле на ділянки</span>
+                    </span>
+                  </Button>
                 </div>
               )}
-            </>
-          )}
+            </div>
 
-          {editing && (
-            <>
-              <div>
-                <h3 className="m-0 text-lg font-bold text-brand-text">Редагування розбивки · {effectiveYear}</h3>
-                <p className="m-0 mt-0.5 text-[14px] leading-[1.5] text-muted">Зміни стосуються лише сезону {effectiveYear}.</p>
-              </div>
-              <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                {plots.map((p) => (
-                  <li key={p.id ?? p.label} className="flex min-h-[52px] items-center gap-3 rounded-[14px] border border-border-main bg-white px-3.5 py-2">
-                    <PlotBadge label={p.label} />
-                    <div className="min-w-0 flex-1">
-                      <div className={`truncate text-[15px] font-semibold ${p.cropId ? 'text-brand-text' : 'text-muted'}`}>{cropNameOf(p.cropId) ?? 'Культуру не вказано'}</div>
-                      <div className="text-[13px] text-muted">{formatHa(p.areaHa)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={Boolean(p.cropId)}
-                      className="min-h-10 cursor-pointer px-1 text-[14px] font-bold text-brand-dark hover:underline disabled:cursor-not-allowed disabled:text-muted/50 disabled:no-underline"
-                      onClick={() => handleDelete(p.id)}
-                    >
-                      Видалити
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {plots.some((p) => p.cropId) && (
-                <p className="m-0 text-[12.5px] text-muted">Видалення недоступне для ділянок із записом культури ({plots.filter((p) => p.cropId).map((p) => p.label).join(', ')}).</p>
-              )}
-              {tool === 'merge' && (
-                <Button variant="secondary" size="sm" disabled={mergeSel.length !== 2} onClick={handleMerge}>Об’єднати вибрані</Button>
-              )}
-              <button
-                type="button"
-                className="min-h-11 cursor-pointer rounded-[14px] border border-dashed border-border-main text-[14px] font-bold text-brand-dark hover:border-brand disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={plots.length >= MAX_PLOTS}
-                onClick={() => pickTool('split')}
+            {canEditLayout && (
+              <Button
+                className="h-[52px] w-full text-base"
+                arrow
+                disabled={busy}
+                onClick={() => onConfirm(targetSeasonYear)}
               >
-                + Додати ділянку
-              </button>
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setMode('view'); setNotice(null); }}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={confirmEdit}>{busy ? 'Зберігаємо…' : 'Підтвердити'}</Button>
-              </div>
-            </>
-          )}
-
-          {mode === 'newSeason' && (
-            <>
-              <div>
-                <h3 className="m-0 text-lg font-bold text-brand-text">Попередній сезон {earliestYear - 1}</h3>
-                <p className="m-0 mt-0.5 text-[14px] leading-[1.5] text-muted">Межі ділянок кожного року окремі. Попередні сезони не зміняться.</p>
-              </div>
-              {[
-                ['copy', `Скопіювати розбивку найближчого сезону (${earliestYear})`, 'Ті самі ділянки, але без записів культур — далі їх можна змінити.'],
-                ['single', 'Одне поле без розбивки', 'Весь контур поля як одна ділянка.'],
-              ].map(([id, title, text]) => (
-                <label key={id} className={`flex min-h-[64px] cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 ${newSeasonMode === id ? 'border-brand bg-brand-tint' : 'border-border-main bg-white'}`}>
-                  <input type="radio" name="new-season-mode" className="mt-1 h-4 w-4 accent-[#19c463]" checked={newSeasonMode === id} onChange={() => setNewSeasonMode(id)} />
-                  <span>
-                    <span className="block text-[15px] font-bold text-brand-text">{title}</span>
-                    <span className="block text-[13px] leading-[1.5] text-muted">{text}</span>
-                  </span>
-                </label>
-              ))}
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="secondary" size="sm" disabled={busy} onClick={() => setMode('view')}>Скасувати</Button>
-                <Button size="sm" disabled={busy} onClick={handleNewSeason}>{busy ? 'Створюємо…' : 'Створити сезон'}</Button>
-              </div>
-            </>
-          )}
-
-          {notice && <InfoNote tone={notice.type === 'error' ? 'error' : 'info'}>{notice.text}</InfoNote>}
+                Перейти до наступного кроку
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* State 2: Split / Edit mode (Режим поділу поля) */}
+      {editing && (
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_380px] xl:gap-6">
+          <GoogleMapView
+            className="h-[380px] md:h-[480px] xl:h-[540px]"
+            focus={focus}
+            badge="Межа поля — незмінна"
+            topCenter={
+              <div className="inline-flex items-center gap-2 rounded-xl bg-brand-darkest/90 px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-md">
+                <IconScissors size={15} className="text-brand" />
+                <span>{TOOL_HINTS[tool]}</span>
+              </div>
+            }
+            bottomRightAction={
+              <Button variant="secondary" size="sm" disabled={busy} onClick={cancelEdit}>
+                Скасувати поділ
+              </Button>
+            }
+            ariaLabel={`Карта поділу поля для сезону ${effectiveYear}`}
+          >
+            <FieldBoundaryLayer path={field.boundary} showVertices />
+            <PlotsLayer
+              plots={plots}
+              selectedIds={selectedIds}
+              interactive={interactive}
+              editable={tool === 'boundaries'}
+              getPlotLabel={(p) => `Ділянка ${p.label} · ${formatHa(p.areaHa)}`}
+              onPlotClick={handlePlotClick}
+              onVertexMove={handleVertexMove}
+              onStructureChange={() => error('Додавати чи видаляти точки не можна — лише переміщувати наявні.')}
+            />
+            {tool === 'split' && <DrawLineLayer onComplete={handleSplit} />}
+          </GoogleMapView>
+
+          <div className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border-main bg-white p-4">
+            <div className="flex flex-col gap-3.5">
+              <div>
+                <h3 className="m-0 text-[17px] font-bold text-brand-text">
+                  Поділ поля {field.name} на ділянки
+                </h3>
+                <p className="m-0 mt-0.5 text-[13.5px] text-muted">
+                  Сезон {effectiveYear} · Загальна площа {formatHa(totalArea)}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 rounded-xl bg-surface-alt p-1" role="toolbar" aria-label="Інструменти поділу">
+                {availableEditTools.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={tool === id}
+                    onClick={() => pickTool(id)}
+                    className={`flex-1 cursor-pointer rounded-[9px] px-2.5 py-2 text-[12.5px] font-semibold whitespace-nowrap transition-colors ${
+                      tool === id
+                        ? 'bg-white text-brand-dark shadow-xs'
+                        : 'text-muted hover:text-brand-text'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {plots.map((p) => {
+                  const pct = pctOfTotal(p.areaHa, totalArea);
+                  const isMergeSelected = mergeSel.includes(p.id);
+                  return (
+                    <li
+                      key={p.id ?? p.label}
+                      className="flex min-h-[56px] items-center gap-3 rounded-[14px] border-2 px-3.5 py-2 transition-colors"
+                      style={{
+                        borderColor: isMergeSelected ? '#052f23' : p.color,
+                        backgroundColor: `${p.color}12`,
+                      }}
+                    >
+                      <PlotBadge label={p.label} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14.5px] font-bold text-brand-text">
+                          Ділянка {p.label}
+                        </div>
+                        <div className="text-[13px] text-muted">
+                          Площа: {formatHa(p.areaHa)} ({pct}%)
+                        </div>
+                      </div>
+                      {tool === 'merge' ? (
+                        <Chip
+                          active={isMergeSelected}
+                          className="min-h-8 px-2.5 text-[12px]"
+                          onClick={() => handlePlotClick(p.id)}
+                        >
+                          {isMergeSelected ? 'Обрано' : 'Обрати'}
+                        </Chip>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={Boolean(p.cropId) || plots.length <= 1}
+                          title={
+                            p.cropId
+                              ? 'Видалення недоступне для ділянок із записом культури'
+                              : plots.length <= 1
+                                ? 'У сезоні має лишитися хоча б одна ділянка'
+                                : `Видалити ділянку ${p.label}`
+                          }
+                          aria-label={`Видалити ділянку ${p.label}`}
+                          className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-border-main bg-white text-muted transition-colors hover:border-danger hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                          onClick={() => handleDelete(p.id)}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {plots.some((p) => p.cropId) && (
+                <p className="m-0 text-[12.5px] text-muted">
+                  Видалення недоступне для ділянок із записом культури ({plots.filter((p) => p.cropId).map((p) => p.label).join(', ')}).
+                </p>
+              )}
+
+              {tool === 'merge' && (
+                <Button variant="secondary" size="sm" disabled={mergeSel.length !== 2} onClick={handleMerge}>
+                  Об’єднати вибрані
+                </Button>
+              )}
+
+              <InfoNote tone="info">
+                Після підтвердження ви зможете обрати попередню культуру для кожної ділянки окремо.
+              </InfoNote>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <Button variant="secondary" size="sm" disabled={busy} onClick={cancelEdit}>
+                <span className="inline-flex items-center gap-1.5">
+                  <IconArrowLeft size={15} />
+                  <span>Скасувати</span>
+                </span>
+              </Button>
+              <Button size="sm" disabled={busy} onClick={confirmEdit}>
+                {busy ? 'Зберігаємо…' : 'Підтвердити поділ'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* State 3: Multi-plot view (Поле після поділу) */}
+      {isMultiPlot && (
+        <div className="flex flex-col gap-4">
+          <SeasonTabs
+            years={years}
+            effectiveYear={effectiveYear}
+            currentYear={currentYear}
+            latestYear={latestYear}
+            fieldSeasons={fieldSeasons}
+            disabled={busy}
+            layout="wide"
+            onSelectYear={selectYear}
+            onAddSeason={() => {
+              setMode('newSeason');
+              setNotice(null);
+            }}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-alt/70 px-4 py-2.5">
+            <p className="m-0 text-[14px] font-semibold text-brand-text">
+              Поле розділено на {plots.length} {plotsWord(plots.length)} у {effectiveYear} році
+            </p>
+            {canEditLayout && (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => startEdit('split')}>
+                <span className="inline-flex items-center gap-1.5">
+                  <IconPencil size={15} />
+                  <span>Редагувати поділ</span>
+                </span>
+              </Button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {plots.map((p) => {
+              const pct = pctOfTotal(p.areaHa, totalArea);
+              return (
+                <article
+                  key={p.id ?? p.label}
+                  className="flex flex-col gap-3 rounded-2xl border border-border-main bg-white p-4 shadow-card"
+                  style={{ borderTopWidth: '3px', borderTopColor: p.color }}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <PlotBadge label={p.label} />
+                    <h3 className="m-0 text-[16px] font-bold text-brand-text">
+                      Ділянка {p.label} · {formatHa(p.areaHa)} ({pct}% поля)
+                    </h3>
+                  </div>
+
+                  <GoogleMapView
+                    compact
+                    className="h-[190px] md:h-[210px]"
+                    focus={focus}
+                    badge={
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{ background: p.color }}
+                          aria-hidden="true"
+                        />
+                        <span>Ділянка {p.label} · {formatHa(p.areaHa)}</span>
+                      </span>
+                    }
+                    ariaLabel={`Карта ділянки ${p.label} сезону ${effectiveYear}`}
+                  >
+                    <FieldBoundaryLayer path={field.boundary} />
+                    <PlotsLayer
+                      plots={plots}
+                      selectedIds={[p.id]}
+                      dimUnselected
+                      showLabels={false}
+                    />
+                  </GoogleMapView>
+
+                  <CropQuickSelector
+                    id={`crop-select-${p.id}`}
+                    label={`Попередня культура у ${effectiveYear} році:`}
+                    cropsList={cropsList}
+                    value={p.cropId}
+                    busy={busy}
+                    quickCount={4}
+                    showStatusBadge
+                    onChange={(cropVal) => handleSavePlotCrop(p.id, cropVal)}
+                  />
+                </article>
+              );
+            })}
+          </div>
+
+          {canEditLayout && (
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => startEdit('split')}>
+                <span className="inline-flex items-center gap-1.5">
+                  <IconPencil size={15} />
+                  <span>Редагувати поділ</span>
+                </span>
+              </Button>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  disabled={busy || plots.length >= MAX_PLOTS}
+                  onClick={() => startEdit('split')}
+                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-main bg-white px-4 text-[14px] font-bold text-brand-dark transition-colors hover:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <IconPlus size={16} />
+                  <span>Додати ще ділянку</span>
+                </button>
+                <Button
+                  className="h-12 text-[15px]"
+                  arrow
+                  disabled={busy}
+                  onClick={() => onConfirm(targetSeasonYear)}
+                >
+                  Перейти до наступного кроку
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {notice && <InfoNote tone={notice.type === 'error' ? 'error' : 'info'}>{notice.text}</InfoNote>}
     </div>
   );
 }

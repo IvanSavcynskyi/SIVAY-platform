@@ -197,7 +197,7 @@ export default function NewAnalysis() {
 
         <AccordionSection
           {...sectionProps(2)}
-          title="Ділянки та попередні культури"
+          title="Сівозміна та попередні культури"
           summary={step2Summary}
         >
           <ErrorBoundary title="Помилка при налаштуванні сезонів" message="Не вдалося відобразити ділянки цього сезону.">

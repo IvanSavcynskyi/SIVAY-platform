@@ -161,14 +161,25 @@ export function FieldBoundaryLayer({ path, editable = false, showVertices = fals
   return null;
 }
 
-export function PlotsLayer({ plots = [], selectedIds = NO_IDS, interactive = false, editable = false, onPlotClick, onVertexMove, onStructureChange }) {
+export function PlotsLayer({
+  plots = [],
+  selectedIds = NO_IDS,
+  interactive = false,
+  editable = false,
+  showLabels = true,
+  dimUnselected = false,
+  getPlotLabel = null,
+  onPlotClick,
+  onVertexMove,
+  onStructureChange,
+}) {
   const { map, maps } = useMap();
   const entries = useRef(new Map());
   const suppress = useRef(false);
   const latest = useRef({});
 
   useEffect(() => {
-    latest.current = { plots, onPlotClick, onVertexMove, onStructureChange };
+    latest.current = { plots, onPlotClick, onVertexMove, onStructureChange, getPlotLabel };
   });
 
   useEffect(() => {
@@ -243,7 +254,7 @@ export function PlotsLayer({ plots = [], selectedIds = NO_IDS, interactive = fal
       const selected = Array.isArray(selectedIds) && selectedIds.includes(plot.id);
       entry.polygon.setOptions({
         fillColor: plot.color,
-        fillOpacity: selected ? 0.62 : 0.38,
+        fillOpacity: selected ? 0.56 : dimUnselected ? 0.12 : 0.36,
         strokeWeight: selected ? 3 : 1.5,
         editable,
         clickable: interactive,
@@ -256,25 +267,46 @@ export function PlotsLayer({ plots = [], selectedIds = NO_IDS, interactive = fal
       }
 
       const centroid = polygonCentroid(plot.path);
-      const key = `${plot.label}|${plot.color}|${selected}`;
-      if (centroid && Number.isFinite(centroid.lat) && Number.isFinite(centroid.lng)) {
+      const customText = latest.current.getPlotLabel?.(plot) ?? null;
+      const key = `${showLabels}|${plot.label}|${plot.color}|${selected}|${customText ?? ''}`;
+      if (!showLabels) {
+        removeMarker(entry.marker);
+        entry.marker = null;
+        entry.markerKey = key;
+      } else if (centroid && Number.isFinite(centroid.lat) && Number.isFinite(centroid.lng)) {
         if (key !== entry.markerKey) {
           removeMarker(entry.marker);
-          const badge = el(
-            'div',
-            `grid h-7 w-7 place-items-center rounded-full border-2 text-[13px] font-bold text-white shadow-md ${selected ? 'border-brand-darkest' : 'border-white'}`,
-            plot.label,
-          );
-          badge.style.background = plot.color;
-          badge.style.transform = 'translateY(50%)';
-          entry.marker = addMarker(maps, map, { position: centroid, content: badge, zIndex: 7 });
+          let content;
+          if (customText) {
+            content = el(
+              'div',
+              `flex items-center gap-1.5 rounded-xl bg-white/95 px-2.5 py-1.5 text-[12px] font-bold text-brand-text shadow-md border ${selected ? 'border-brand-darkest' : 'border-border-main'}`,
+            );
+            const dot = el(
+              'span',
+              'grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white',
+              plot.label,
+            );
+            dot.style.background = plot.color;
+            content.appendChild(dot);
+            content.appendChild(el('span', 'whitespace-nowrap', customText));
+          } else {
+            content = el(
+              'div',
+              `grid h-7 w-7 place-items-center rounded-full border-2 text-[13px] font-bold text-white shadow-md ${selected ? 'border-brand-darkest' : 'border-white'}`,
+              plot.label,
+            );
+            content.style.background = plot.color;
+          }
+          content.style.transform = 'translateY(50%)';
+          entry.marker = addMarker(maps, map, { position: centroid, content, zIndex: 7 });
           entry.markerKey = key;
         } else if (entry.marker) {
           entry.marker.position = centroid;
         }
       }
     });
-  }, [map, maps, plots, selectedIds, interactive, editable]);
+  }, [map, maps, plots, selectedIds, interactive, editable, showLabels, dimUnselected]);
 
   useEffect(() => {
     const store = entries.current;
