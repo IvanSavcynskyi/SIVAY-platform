@@ -296,14 +296,8 @@ export default function Team() {
 
           <div className="flex flex-wrap items-center gap-3">
             <AppLink
-              href="/contacts"
-              className="inline-flex h-12 items-center justify-center rounded-xl bg-brand px-6 text-sm font-bold text-brand-darkest shadow-button transition-transform hover:scale-105 active:scale-95"
-            >
-              Зв’язатися з нами
-            </AppLink>
-            <AppLink
               href="/analysis/new"
-              className="inline-flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-6 text-sm font-bold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+              className="inline-flex h-12 items-center justify-center rounded-xl bg-brand px-6 text-sm font-bold text-brand-darkest shadow-button transition-transform hover:scale-105 active:scale-95"
             >
               Спробувати розрахунок
             </AppLink>

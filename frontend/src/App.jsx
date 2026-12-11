@@ -7,7 +7,6 @@ import NewAnalysis from './pages/NewAnalysis/NewAnalysis';
 import AnalysisResults from './pages/AnalysisResults/AnalysisResults';
 import Privacy from './pages/Privacy/Privacy';
 import Terms from './pages/Terms/Terms';
-import Contacts from './pages/Contacts/Contacts';
 import Team from './pages/Team/Team';
 import Profile from './pages/Profile/Profile';
 import History from './pages/History/History';
@@ -98,14 +97,6 @@ export default function App() {
     return (
       <PublicLayout activeLink="none">
         <Terms />
-      </PublicLayout>
-    );
-  }
-
-  if (currentPath === '/contacts') {
-    return (
-      <PublicLayout activeLink="none">
-        <Contacts />
       </PublicLayout>
     );
   }
