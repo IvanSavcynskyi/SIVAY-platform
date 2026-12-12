@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+   # --- Security (JWT & Google OAuth) --- 
+    GOOGLE_CLIENT_ID: str = ""
+    AUTH_RATE_LIMIT_MAX_REQUESTS: int = 10
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     # --- ML Model Service ---
     MODEL_API_URL: str = "https://model.sivay.tech/v1"

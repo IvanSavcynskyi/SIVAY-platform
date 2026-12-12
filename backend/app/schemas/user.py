@@ -23,6 +23,8 @@ class UserCreate(UserBase):
 class UserResponse(UserBase):
     id: int
     role: str
+    google_connected: bool = False
+    has_password: bool = True
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -63,4 +65,14 @@ class MessageResponse(BaseModel):
     """Стандартна відповідь із текстовим підтвердженням."""
 
     message: str
+class GoogleAuthRequest(BaseModel):
+    """Вхідний запит із Google ID Token від фронтенду."""
 
+    credential: str = Field(..., min_length=1)
+
+
+class GoogleLinkRequest(BaseModel):
+    """Прив'язування Google-акаунта після підтвердження паролем наявного акаунта."""
+
+    credential: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
