@@ -2,7 +2,7 @@ import Button from '../Button/Button';
 import { useNotice } from '../Notice/useNotice';
 import { useAuth } from '../../context/useAuth';
 import AuthField from './AuthField';
-import GoogleIcon from './GoogleIcon';
+import GoogleAuthSection from './GoogleAuthSection';
 import useAuthForm from './useAuthForm';
 import { validateEmail, validateName, validateNewPassword } from './validators';
 
@@ -32,6 +32,12 @@ export default function SignUpForm({ onNavigate, onClose }) {
     setFormError(result.message || 'Не вдалося створити акаунт. Спробуйте ще раз.');
   });
 
+  const handleGoogleSuccess = (result) => {
+    const displayName = result.user?.first_name || result.user?.email || 'користувачу';
+    showNotice(`Вітаємо, ${displayName}! Ви успішно увійшли через Google.`);
+    onClose?.();
+  };
+
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -43,20 +49,7 @@ export default function SignUpForm({ onNavigate, onClose }) {
         </p>
       </div>
 
-      <Button
-        variant="secondary"
-        className="w-full gap-2.5 text-base md:gap-3 md:text-[17px]"
-        onClick={() => showNotice('Реєстрація через Google наразі не підключена на бекенді.')}
-      >
-        <span className="inline-flex items-center gap-2.5 md:gap-3">
-          <GoogleIcon />
-          <span>Продовжити з Google</span>
-        </span>
-      </Button>
-
-      <div className="flex items-center gap-3 text-[13px] leading-[1.4] text-muted before:h-px before:flex-1 before:bg-border-main after:h-px after:flex-1 after:bg-border-main">
-        <span>або</span>
-      </div>
+      <GoogleAuthSection mode="signup" disabled={submitting} onSuccess={handleGoogleSuccess} />
 
       <form className="flex flex-col gap-4 md:gap-5" onSubmit={submit} noValidate>
         <div className="flex flex-col gap-3.5 md:gap-4">

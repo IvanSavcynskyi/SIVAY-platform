@@ -28,6 +28,7 @@ jobs:
         env:
           VITE_GOOGLE_MAPS_API_KEY: ${{ vars.VITE_GOOGLE_MAPS_API_KEY }}
           VITE_GOOGLE_MAPS_MAP_ID: ${{ vars.VITE_GOOGLE_MAPS_MAP_ID }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           backend="ghcr.io/$owner/sivay-platform-backend:$GITHUB_SHA"
@@ -47,6 +48,7 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --build-arg VITE_GOOGLE_MAPS_API_KEY --build-arg VITE_GOOGLE_MAPS_MAP_ID \
+            --build-arg VITE_GOOGLE_CLIENT_ID \
             -t "$frontend" frontend
           docker run --rm "$frontend" nginx -t
       - name: Publish release images

@@ -4,7 +4,9 @@ import {
   clearStoredToken,
   getCurrentUser,
   getStoredToken,
+  linkGoogleAccount,
   signIn,
+  signInWithGoogle,
   signOut,
   signUp,
   updateCurrentUser,
@@ -69,8 +71,7 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const login = useCallback(async (credentials) => {
-    const result = await signIn(credentials);
+  const applyAuthResult = useCallback(async (result) => {
     if (result.ok) {
       setToken(result.token);
       if (result.user) {
@@ -81,6 +82,21 @@ export function AuthProvider({ children }) {
     }
     return result;
   }, [refreshUser]);
+
+  const login = useCallback(async (credentials) => {
+    const result = await signIn(credentials);
+    return applyAuthResult(result);
+  }, [applyAuthResult]);
+
+  const loginWithGoogle = useCallback(async (credential) => {
+    const result = await signInWithGoogle(credential);
+    return applyAuthResult(result);
+  }, [applyAuthResult]);
+
+  const linkGoogle = useCallback(async (payload) => {
+    const result = await linkGoogleAccount(payload);
+    return applyAuthResult(result);
+  }, [applyAuthResult]);
 
   const register = useCallback(async (data) => {
     const result = await signUp(data);
@@ -138,13 +154,15 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user && token),
       isLoading,
       login,
+      loginWithGoogle,
+      linkGoogle,
       register,
       logout,
       refreshUser,
       updateProfile,
       changePassword,
     }),
-    [user, token, isLoading, login, register, logout, refreshUser, updateProfile, changePassword]
+    [user, token, isLoading, login, loginWithGoogle, linkGoogle, register, logout, refreshUser, updateProfile, changePassword]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

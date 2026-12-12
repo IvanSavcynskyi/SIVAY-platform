@@ -73,6 +73,7 @@ export default function Profile() {
   const displayName = useMemo(() => getUserDisplayName(user), [user]);
   const initials = useMemo(() => getUserInitials(user), [user]);
   const roleLabel = useMemo(() => formatUserRole(user?.role), [user?.role]);
+  const hasLocalPassword = user?.has_password !== false;
 
   const handleRefreshProfile = async () => {
     setRefreshing(true);
@@ -256,6 +257,12 @@ export default function Profile() {
                 <span className="inline-flex items-center rounded-full border border-[#bbf7d0] bg-white/90 px-3 py-0.5 text-[12px] font-semibold text-brand-dark">
                   {roleLabel}
                 </span>
+                {user?.google_connected && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#bbf7d0] bg-white/90 px-3 py-0.5 text-[12px] font-semibold text-brand-dark">
+                    <Icon name="check-circle" size={14} className="text-brand-dark" />
+                    <span>Google підключено</span>
+                  </span>
+                )}
               </div>
               <h1 className="m-0 mt-1 truncate text-[26px] font-bold tracking-[-0.02em] text-brand-darkest md:text-[32px]">
                 {displayName}
@@ -433,13 +440,24 @@ export default function Profile() {
             </div>
           </div>
 
-          {passwordStatus && (
-            <div className="mb-5">
-              <FormStatusBanner status={passwordStatus} />
+          {!hasLocalPassword ? (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-[#bbf7d0] bg-brand-tint px-4 py-3.5 text-[13.5px] leading-[1.5] text-brand-darkest">
+              <Icon name="info" size={18} className="mt-0.5 shrink-0 text-brand-dark" />
+              <p className="m-0">
+                {user?.google_connected
+                  ? 'Ви авторизовані через Google без локального пароля. Зміна пароля недоступна — безпека акаунта забезпечується вашим Google-профілем.'
+                  : 'Для цього акаунта локальний пароль не встановлено, тому звичайна зміна пароля недоступна.'}
+              </p>
             </div>
-          )}
+          ) : (
+            <>
+              {passwordStatus && (
+                <div className="mb-5">
+                  <FormStatusBanner status={passwordStatus} />
+                </div>
+              )}
 
-          <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4" noValidate>
+              <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4" noValidate>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="current-password" className="text-[13.5px] font-semibold text-brand-text">
                 Поточний пароль
@@ -541,6 +559,8 @@ export default function Profile() {
               </Button>
             </div>
           </form>
+            </>
+          )}
         </section>
       </div>
     </main>

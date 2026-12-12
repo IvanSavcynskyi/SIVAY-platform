@@ -7,6 +7,8 @@ import {
   setStoredToken,
   clearStoredToken,
   signIn,
+  signInWithGoogle,
+  linkGoogleAccount,
   signUp,
   getCurrentUser,
   updateCurrentUser,
@@ -414,4 +416,138 @@ test('11. changePassword: sends POST /api/v1/auth/change-password and handles 40
   assert.equal(errRes.ok, false);
   assert.equal(errRes.status, 400);
   assert.equal(errRes.message, 'Неправильний поточний пароль');
+});
+
+test('10. signInWithGoogle: sends credential, stores JWT (not Google token), and loads profile', async () => {
+  let googleOptions = null;
+  let meCalled = false;
+
+  globalThis.fetch = async (url, options) => {
+    if (url === '/api/v1/auth/google') {
+      googleOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'google_jwt_token_123',
+          token_type: 'bearer',
+        }),
+      };
+    }
+    if (url === '/api/v1/auth/me') {
+      meCalled = true;
+      assert.equal(options.headers.Authorization, 'Bearer google_jwt_token_123');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 77,
+          email: 'olena@example.com',
+          role: 'user',
+          google_connected: true,
+          has_password: false,
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  const result = await signInWithGoogle('google_id_token_xyz');
+
+  assert.equal(result.ok, true);
+  assert.equal(googleOptions.method, 'POST');
+  assert.equal(googleOptions.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(googleOptions.body), { credential: 'google_id_token_xyz' });
+  assert.equal(result.token, 'google_jwt_token_123');
+  assert.equal(getStoredToken(), 'google_jwt_token_123');
+  assert.notEqual(getStoredToken(), 'google_id_token_xyz');
+  assert.equal(meCalled, true);
+  assert.equal(result.user.google_connected, true);
+  assert.equal(result.user.has_password, false);
+});
+
+test('11. signInWithGoogle: returns 409 conflict without storing token and handles empty credential', async () => {
+  const emptyRes = await signInWithGoogle('   ');
+  assert.equal(emptyRes.ok, false);
+  assert.equal(getStoredToken(), null);
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 409,
+    json: async () => ({
+      detail: 'Акаунт із таким email уже існує.',
+    }),
+  });
+
+  const conflictRes = await signInWithGoogle('google_id_token_xyz');
+  assert.equal(conflictRes.ok, false);
+  assert.equal(conflictRes.status, 409);
+  assert.equal(conflictRes.message, 'Акаунт із таким email уже існує.');
+  assert.equal(getStoredToken(), null);
+});
+
+test('12. linkGoogleAccount: sends credential + password, stores JWT, and handles 401', async () => {
+  let linkOptions = null;
+
+  globalThis.fetch = async (url, options) => {
+    if (url === '/api/v1/auth/google/link') {
+      linkOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'linked_jwt_token_456',
+          token_type: 'bearer',
+        }),
+      };
+    }
+    if (url === '/api/v1/auth/me') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 10,
+          email: 'taras@example.com',
+          role: 'user',
+          google_connected: true,
+          has_password: true,
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  const okRes = await linkGoogleAccount({
+    credential: 'google_id_token_xyz',
+    password: 'existingPassword123',
+  });
+
+  assert.equal(okRes.ok, true);
+  assert.equal(linkOptions.method, 'POST');
+  assert.deepEqual(JSON.parse(linkOptions.body), {
+    credential: 'google_id_token_xyz',
+    password: 'existingPassword123',
+  });
+  assert.equal(getStoredToken(), 'linked_jwt_token_456');
+  assert.equal(okRes.user.google_connected, true);
+
+  clearStoredToken();
+
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({
+      detail: 'Неправильний пароль для підтвердження володіння акаунтом',
+    }),
+  });
+
+  const errRes = await linkGoogleAccount({
+    credential: 'google_id_token_xyz',
+    password: 'wrongPassword',
+  });
+
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.status, 401);
+  assert.equal(errRes.message, 'Неправильний пароль для підтвердження володіння акаунтом');
+  assert.equal(getStoredToken(), null);
 });

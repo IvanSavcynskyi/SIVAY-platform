@@ -96,6 +96,10 @@ export async function apiRequest(path, options = {}) {
         message = 'Помилка 404: ендпоінт не знайдено на сервері.';
       } else if (response.status === 401 || response.status === 403) {
         message = 'Невірний логін або пароль.';
+      } else if (response.status === 429) {
+        message = 'Забагато спроб авторизації. Спробуйте пізніше.';
+      } else if (response.status === 503) {
+        message = 'Сервіс тимчасово недоступний. Спробуйте пізніше.';
       } else {
         message = `Помилка сервера (${response.status}).`;
       }
@@ -112,20 +116,7 @@ export async function apiRequest(path, options = {}) {
   return { ok: true, status: response.status, data };
 }
 
-export async function signIn({ email, password }) {
-  const body = new URLSearchParams({
-    username: (email || '').trim(),
-    password: password || '',
-  });
-
-  const result = await apiRequest('/api/v1/auth/login', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body,
-  });
-
+async function completeTokenAuth(result) {
   if (!result.ok) {
     return result;
   }
@@ -146,6 +137,70 @@ export async function signIn({ email, password }) {
     token,
     user: meResult.ok ? meResult.user : null,
   };
+}
+
+export async function signIn({ email, password }) {
+  const body = new URLSearchParams({
+    username: (email || '').trim(),
+    password: password || '',
+  });
+
+  const result = await apiRequest('/api/v1/auth/login', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body,
+  });
+
+  return completeTokenAuth(result);
+}
+
+export async function signInWithGoogle(credential) {
+  const token = typeof credential === 'string' ? credential.trim() : '';
+  if (!token) {
+    return {
+      ok: false,
+      message: 'Не вдалося отримати дані від Google. Спробуйте ще раз.',
+    };
+  }
+
+  const result = await apiRequest('/api/v1/auth/google', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ credential: token }),
+  });
+
+  return completeTokenAuth(result);
+}
+
+export async function linkGoogleAccount({ credential, password } = {}) {
+  const token = typeof credential === 'string' ? credential.trim() : '';
+  if (!token) {
+    return {
+      ok: false,
+      message: 'Сесія Google-підтвердження застаріла. Увійдіть через Google ще раз.',
+    };
+  }
+
+  if (!password) {
+    return {
+      ok: false,
+      message: 'Введіть пароль наявного акаунта.',
+    };
+  }
+
+  const result = await apiRequest('/api/v1/auth/google/link', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ credential: token, password }),
+  });
+
+  return completeTokenAuth(result);
 }
 
 export async function signUp({ name = '', email = '', password = '', firstName, lastName, phoneNumber, dateOfBirth }) {
