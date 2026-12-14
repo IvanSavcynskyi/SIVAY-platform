@@ -30,7 +30,9 @@ class Settings(BaseSettings):
 
     # --- ML Model Service ---
     MODEL_API_URL: str = "https://model.sivay.tech/v1"
-    MODEL_API_TIMEOUT_SECONDS: float = 30.0
+    # Cold model requests collect public field data (Sentinel-2, weather);
+    # stay below the frontend nginx proxy_read_timeout of 60 s.
+    MODEL_API_TIMEOUT_SECONDS: float = 55.0
     SIVAY_API_KEY: str = ""
 
     model_config = SettingsConfigDict(
