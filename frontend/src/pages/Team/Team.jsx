@@ -126,19 +126,14 @@ export default function Team() {
           <span className="inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-[12px] font-bold tracking-wider text-brand-dark uppercase">
             <Icon name="users" size={14} /> Люди за технологіями SIVAY
           </span>
-          <span className="text-xs font-semibold text-muted">
-            Команда експертів в Україні
-          </span>
+          
         </div>
 
         <h1 className="m-0 text-2xl font-bold leading-[1.15] text-brand-text md:text-4xl xl:text-[44px]">
           Наша команда
         </h1>
 
-        <p className="m-0 max-w-[840px] text-[15px] leading-[1.6] text-muted md:text-[17px]">
-          Ми об’єднали вчених-агрономів, розробників геоінформаційних систем та аналітиків даних,
-          щоб створити платформу, яка робить українське землеробство точним, прибутковим та передбачуваним.
-        </p>
+        
       </header>
 
       {/* Team Cards Grid */}
@@ -245,65 +240,9 @@ export default function Team() {
         </div>
       </section>
 
-      {/* Values & Principles Section */}
-      <section className="mb-14 rounded-3xl border border-border-main bg-surface-panel p-6 md:mb-20 md:p-10 lg:p-12" aria-labelledby="values-heading">
-        <div className="mb-8 max-w-[720px] md:mb-12">
-          <span className="inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-[12px] font-bold tracking-wider text-brand-dark uppercase">
-            <Icon name="award" size={14} /> Наші стандарти
-          </span>
-          <h2 id="values-heading" className="m-0 mt-3 text-2xl font-bold leading-tight text-brand-text md:text-3xl">
-            Принципи, на яких побудовано платформу SIVAY
-          </h2>
-          <p className="m-0 mt-2 text-[15px] leading-relaxed text-muted">
-            Ми створюємо технології не заради моди, а для щоденної практичної користі кожного фермера.
-          </p>
-        </div>
+      
 
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
-          {VALUES.map((val) => (
-            <div
-              key={val.id}
-              className="flex flex-col rounded-2xl border border-border-main bg-white p-6 shadow-sm transition-shadow hover:shadow-card"
-            >
-              <div className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-brand-soft text-brand-dark">
-                <Icon name={val.icon} size={24} />
-              </div>
-              <h3 className="m-0 text-lg font-bold text-brand-text">{val.title}</h3>
-              <p className="m-0 mt-2 text-[13px] leading-[1.6] text-muted">{val.description}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Call to Action Banner */}
-      <section
-        className="relative overflow-hidden rounded-3xl border border-border-main bg-gradient-to-br from-brand-darkest via-brand-dark to-[#082E20] p-8 text-white shadow-card md:p-12 lg:p-16"
-        aria-labelledby="cta-heading"
-      >
-        <div className="relative z-10 flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
-          <div className="max-w-[700px]">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold tracking-wider text-brand-light uppercase backdrop-blur-sm">
-              <Icon name="sprout" size={14} /> Розвиваємо агросектор разом
-            </span>
-            <h2 id="cta-heading" className="m-0 mt-3 text-2xl font-bold leading-tight text-white md:text-3xl lg:text-4xl">
-              Бажаєте долучитися до команди або маєте пропозицію щодо співпраці?
-            </h2>
-            <p className="m-0 mt-3 text-[15px] leading-relaxed text-brand-light/90 md:text-base">
-              Ми завжди раді талановитим агрономам, інженерам геоінформатики та партнерам.
-              Зв’яжіться з нами, щоб обговорити можливості спільних проектів.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <AppLink
-              href="/analysis/new"
-              className="inline-flex h-12 items-center justify-center rounded-xl bg-brand px-6 text-sm font-bold text-brand-darkest shadow-button transition-transform hover:scale-105 active:scale-95"
-            >
-              Спробувати розрахунок
-            </AppLink>
-          </div>
-        </div>
-      </section>
+     
     </div>
   );
 }
