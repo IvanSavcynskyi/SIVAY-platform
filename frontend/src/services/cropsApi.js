@@ -24,6 +24,28 @@ export function filterModelSupportedCrops(cropsList = []) {
   return cropsList.filter(isModelSupportedCrop);
 }
 
+// Культури каталогу моделі SIVAY. Інші культури довідника можна вибрати для порівняння,
+// але модель поки їх не оцінює: після аналізу для них буде пояснення, чому немає місця.
+export const MODEL_CATALOG_CODES = new Set([
+  'wheat_winter',
+  'wheat_spring',
+  'barley_winter',
+  'barley_spring',
+  'rapeseed_winter',
+  'rye_winter',
+  'maize_grain',
+  'sunflower',
+  'soybean',
+  'pea_dry',
+  'sugar_beet',
+  'oat',
+]);
+
+export function isEvaluatedByModel(crop) {
+  const code = typeof crop?.code === 'string' ? crop.code.trim() : '';
+  return MODEL_CATALOG_CODES.has(code);
+}
+
 const KNOWN_GROUPS = {
   пшениця: 'Зернові',
   кукурудза: 'Зернові',

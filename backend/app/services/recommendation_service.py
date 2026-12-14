@@ -186,6 +186,7 @@ def build_ml_request(
         economics=economics_payload,
         personalization=request_in.personalization,
         options=request_in.options,
+        compare_crops=request_in.compare_crops or None,
     )
 
 
@@ -207,6 +208,14 @@ def apply_market_prices_fallback(
 
         if item.economics.price_uah_t is None:
             item.economics.price_uah_t = price_info["price_uah_t"]
+            # Ціна з'явилась з парсера: «немає ціни» більше не відповідає дійсності.
+            item.missing_price = False
+            item.economics_issues = [
+                code for code in item.economics_issues if code != "ECON_PRICE_MISSING"
+            ]
+            item.economics_notes_uk = [
+                note for note in item.economics_notes_uk if note != "Немає ринкової ціни"
+            ]
         if item.economics.price_date is None:
             item.economics.price_date = price_info["price_date"]
         if (

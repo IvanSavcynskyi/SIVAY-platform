@@ -27,6 +27,7 @@ import {
   createField as createDemoField,
   createSeason,
   getAnalysisDetail,
+  buildCompareCropCodes,
   getAnalysisMetadata,
   getLatestAnalysisResult,
   listAnalyses,
@@ -493,7 +494,10 @@ test('7. prepareAnalysisPayload & submitAnalysisRequest: filters unconfirmed loc
   assert.equal(sentBodies.length, 1);
   assert.deepEqual(sentBodies[0].target_season, { harvest_year: CURRENT_YEAR + 1, include: ['spring', 'summer'] });
   assert.deepEqual(sentBodies[0].management, { input_level: 'low', irrigation: 'irrigated' });
-  assert.deepEqual(sentBodies[0].constraints.excluded_crops, ['wheat_winter']);
+  // Невибрані культури більше не виключаються: вибір іде як compare_crops, а модель оцінює весь каталог.
+  assert.deepEqual(sentBodies[0].constraints.excluded_crops, []);
+  assert.deepEqual(sentBodies[0].compare_crops, ['maize_grain', 'sunflower']);
+  assert.equal(sentBodies[0].options.max_results, 50);
   assert.equal(sentBodies[0].economics, undefined);
 
   const cached = getLatestAnalysisResult('rec-701');
@@ -862,4 +866,38 @@ test('14. analysesApi: submitAnalysisRequest preserves analysis_id and /api/v1/a
   assert.equal(recReq?.contentType, 'application/json');
 
   await assert.rejects(() => getAnalysisDetail('abc'), /коректним числовим ідентифікатором/);
+});
+
+test('8. Selection is optional: no compare_crops without a choice, none are excluded, all crops requested', () => {
+  const field = { id: 42, name: 'Поле', areaHa: 10, seasons: {} };
+  const season = { year: CURRENT_YEAR - 1, plots: [{ id: 701, label: 'A', areaHa: 10, cropId: null }] };
+
+  const payload = prepareAnalysisPayload({ field, season, plots: season.plots, candidateCropIds: [] });
+  assert.deepEqual(payload.candidateCropIds, []);
+  assert.deepEqual(payload.compareCropCodes, []);
+  assert.equal('compare_crops' in payload.recommendationRequest, false);
+  assert.deepEqual(payload.recommendationRequest.constraints, { excluded_crops: [] });
+  assert.equal(payload.recommendationRequest.options.max_results, 50);
+
+  const omitted = prepareAnalysisPayload({ field, season, plots: season.plots });
+  assert.deepEqual(omitted.candidateCropIds, []);
+
+  const clamped = prepareAnalysisPayload({ field, season, plots: season.plots, maxResults: 500 });
+  assert.equal(clamped.recommendationRequest.options.max_results, 50);
+  const small = prepareAnalysisPayload({ field, season, plots: season.plots, maxResults: 3 });
+  assert.equal(small.recommendationRequest.options.max_results, 3);
+});
+
+test('9. buildCompareCropCodes maps ids to model codes, skips crops without a code, keeps unsupported ones', () => {
+  const crops = [
+    { id: 1, code: 'wheat_winter' },
+    { id: 2, code: 'maize_grain' },
+    { id: 3, code: null },
+    { id: 4, code: ' millet ' },
+    { id: 7, code: 'rye' },
+  ];
+  assert.deepEqual(buildCompareCropCodes([2, 3, 4, 2], crops), ['maize_grain', 'millet']);
+  assert.deepEqual(buildCompareCropCodes(['1'], crops), ['wheat_winter']);
+  assert.deepEqual(buildCompareCropCodes([], crops), []);
+  assert.deepEqual(buildCompareCropCodes([99], crops), []);
 });

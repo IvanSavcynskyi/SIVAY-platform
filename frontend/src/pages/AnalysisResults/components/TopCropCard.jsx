@@ -1,18 +1,22 @@
-import { InfoNote } from '../../NewAnalysis/components/ui';
 import {
   formatCurrencyUah,
   formatNumberUk,
   formatPriceUahT,
   formatTons,
 } from '../lib/normalizeAnalysis';
+import { formulaLabel, mainIndex, topBadgeLabel } from '../lib/rankingView';
+import { EconomicsFlags, EconomicsNotes, ProfitBadge } from './RankingBits';
 
-export default function TopCropCard({ crop, warnings }) {
+export default function TopCropCard({ crop, ranking }) {
   if (!crop) return null;
 
-  const scorePct = crop.score100 != null ? Math.min(100, Math.max(0, crop.score100)) : 0;
+  const modern = Boolean(ranking?.isModern);
+  const main = mainIndex(crop, ranking);
+  const pct = main != null ? Math.min(100, Math.max(0, main)) : 0;
   const econ = crop.economics;
   const marginPositive = econ.marginUahField != null && econ.marginUahField > 0;
   const marginNegative = econ.marginUahField != null && econ.marginUahField < 0;
+  const formula = formulaLabel(ranking?.weights);
 
   return (
     <section
@@ -22,21 +26,36 @@ export default function TopCropCard({ crop, warnings }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-[12px] font-bold text-brand-darkest">
-            #{crop.rank} Основна рекомендація
+            #{crop.rank} {topBadgeLabel(ranking)}
           </span>
           <h2 id="top-crop-heading" className="m-0 mt-2.5 text-[24px] leading-[1.2] font-bold text-brand-text md:text-[28px]">
             {crop.nameUk}
           </h2>
+          {modern && (
+            <div className="mt-2">
+              <ProfitBadge crop={crop} />
+            </div>
+          )}
         </div>
 
         <div className="text-left sm:text-right">
           <div className="text-[11px] font-bold tracking-[0.5px] text-muted uppercase">
-            Індекс придатності
+            {modern ? 'Підсумковий рейтинг' : 'Індекс придатності'}
           </div>
           <div className="text-[28px] leading-none font-bold text-brand-dark md:text-[32px]">
-            {crop.score100 != null ? `${formatNumberUk(crop.score100, 1)}` : '—'}
+            {main != null ? formatNumberUk(main, 1) : '—'}
             <span className="text-[15px] font-semibold text-muted"> / 100</span>
           </div>
+          {modern && (
+            <div className="mt-1.5 text-[12.5px] text-muted">
+              Придатність: <strong className="text-brand-text">{crop.suitabilityIndex != null ? formatNumberUk(crop.suitabilityIndex, 1) : '—'}</strong>
+              {crop.profitIndex != null && (
+                <>
+                  {' · '}Вигідність: <strong className="text-brand-text">{formatNumberUk(crop.profitIndex, 1)}</strong>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -44,19 +63,28 @@ export default function TopCropCard({ crop, warnings }) {
         <div
           className="h-3 w-full overflow-hidden rounded-full bg-white ring-1 ring-border-soft"
           role="progressbar"
-          aria-valuenow={Math.round(scorePct)}
+          aria-valuenow={Math.round(pct)}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Індекс придатності культури"
+          aria-label={modern ? 'Підсумковий рейтинг культури' : 'Індекс придатності культури'}
         >
-          <div
-            className="h-full rounded-full bg-brand transition-all duration-300"
-            style={{ width: `${scorePct}%` }}
-          />
+          <div className="h-full rounded-full bg-brand transition-all duration-300" style={{ width: `${pct}%` }} />
         </div>
         <p className="m-0 mt-1.5 text-[12px] text-muted">
-          Оцінка придатності у шкалі 0–100 (не є ймовірністю врожаю).
+          {modern
+            ? `${formula ? `${formula}, ` : ''}де S — індекс придатності, M — індекс вигідності відносно оцінених культур (0–100). Не є ймовірністю врожаю.`
+            : 'Оцінка придатності у шкалі 0–100 (не є ймовірністю врожаю).'}
         </p>
+        {modern && main == null && (
+          <p className="m-0 mt-1.5 text-[12.5px] font-semibold text-[#7c5800]">
+            Рейтинг не розраховано: немає даних для маржі. Показано лише придатність.
+          </p>
+        )}
+        {modern && crop.saturated && (
+          <p className="m-0 mt-1.5 text-[12.5px] text-muted">
+            Індекс придатності 100 (максимум): за придатністю культури не відрізняються, порядок визначає економіка.
+          </p>
+        )}
       </div>
 
       {crop.scoreExplanation && (
@@ -96,10 +124,11 @@ export default function TopCropCard({ crop, warnings }) {
         </div>
       )}
 
-      {warnings.length > 0 && (
-        <InfoNote tone="info">
-          <strong>Зверніть увагу:</strong> {warnings[0]}
-        </InfoNote>
+      {modern && (crop.missingPrice || crop.economicsPreliminary || crop.economicsNotes.length > 0) && (
+        <div className="flex flex-col gap-1.5">
+          <EconomicsFlags crop={crop} />
+          <EconomicsNotes crop={crop} />
+        </div>
       )}
     </section>
   );

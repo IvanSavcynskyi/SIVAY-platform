@@ -221,8 +221,10 @@ export default function NewAnalysis() {
           title={openStep === 3 ? 'Які культури розглядаємо?' : 'Культури цього сезону'}
           summary={
             result
-              ? `Обрано культур: ${selectedCrops.length}`
-              : 'Оберіть культури для порівняння.'
+              ? selectedCrops.length > 0
+                ? `Обрано культур: ${selectedCrops.length}`
+                : 'Оцінено всі культури'
+              : 'Оберіть культури для порівняння (необов’язково).'
           }
         >
           <ErrorBoundary title="Помилка при виборі культур" message="Не вдалося завантажити перелік культур.">

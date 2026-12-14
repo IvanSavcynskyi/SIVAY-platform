@@ -8,6 +8,8 @@ import {
   formatPriceUahT,
   formatTons,
 } from '../lib/normalizeAnalysis';
+import { formulaLabel, placeLabel } from '../lib/rankingView';
+import { EconomicsFlags, EconomicsNotes, ProfitBadge } from './RankingBits';
 
 const OUTCOME_STYLE = {
   pass: { label: 'ОК', cls: 'border-[#bbf7d0] bg-brand-tint text-brand-dark' },
@@ -22,7 +24,62 @@ const GROUP_LABELS = {
   vegetation: 'Стан рослинності',
 };
 
-export default function CropDetailsPanel({ crop }) {
+function RatingBreakdown({ crop, ranking }) {
+  const formula = formulaLabel(ranking.weights);
+  const indexText = (value) => (value != null ? formatNumberUk(value, 1) : '—');
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-border-soft p-4">
+      <div className="grid gap-2.5 sm:grid-cols-3">
+        <div className="rounded-xl bg-brand-tint px-3.5 py-2.5">
+          <div className="text-[12px] font-semibold text-muted">Підсумковий рейтинг R</div>
+          <div className="mt-0.5 text-[20px] font-bold text-brand-dark">{indexText(crop.ratingIndex)}</div>
+        </div>
+        <div className="rounded-xl bg-surface-panel px-3.5 py-2.5">
+          <div className="text-[12px] font-semibold text-muted">Індекс придатності S</div>
+          <div className="mt-0.5 text-[20px] font-bold text-brand-text">{indexText(crop.suitabilityIndex)}</div>
+        </div>
+        <div className="rounded-xl bg-surface-panel px-3.5 py-2.5">
+          <div className="text-[12px] font-semibold text-muted">Індекс вигідності M</div>
+          <div className="mt-0.5 text-[20px] font-bold text-brand-text">{indexText(crop.profitIndex)}</div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <ProfitBadge crop={crop} />
+        <EconomicsFlags crop={crop} />
+      </div>
+      <EconomicsNotes crop={crop} />
+
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-[1.5] text-brand-text">
+        <li>
+          {placeLabel(crop.rank, ranking.rankTotal)}
+          {crop.suitabilityRank != null && `; за придатністю: ${crop.suitabilityRank}-те`}
+          {crop.marginRank != null ? `; за маржею: ${crop.marginRank}-те` : '; маржі для рейтингу немає'}.
+        </li>
+        <li>
+          {crop.weatherApplied
+            ? 'Погодні та індексні поправки враховано в придатності.'
+            : 'Погодні та індексні поправки не застосовано (для цього горизонту оцінки це нормально).'}
+        </li>
+        <li>
+          {crop.rotationApplied
+            ? 'Сівозміну перевірено за історією ділянки.'
+            : 'Сівозміну не перевірено: недостатньо історії ділянки.'}
+        </li>
+        {crop.saturated && (
+          <li>Індекс придатності 100 (максимум): за придатністю культури не відрізняються, порядок визначає економіка.</li>
+        )}
+      </ul>
+
+      <p className="m-0 text-[12.5px] leading-[1.5] text-muted">
+        {formula ? `${formula}. ` : ''}M відносний: це нормована маржа серед оцінених культур, тож вона змінюється,
+        коли змінюється набір культур. Високий рейтинг не гарантує прибутковість.
+      </p>
+    </div>
+  );
+}
+
+export default function CropDetailsPanel({ crop, ranking }) {
   const [tab, setTab] = useState('agronomy');
 
   if (!crop) return null;
@@ -63,6 +120,8 @@ export default function CropDetailsPanel({ crop }) {
           </Chip>
         </div>
       </div>
+
+      {ranking?.isModern && <RatingBreakdown crop={crop} ranking={ranking} />}
 
       {tab === 'agronomy' ? (
         <div className="flex flex-col gap-4" role="tabpanel">

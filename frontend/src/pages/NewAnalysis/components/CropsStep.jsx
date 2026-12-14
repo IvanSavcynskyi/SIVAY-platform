@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import Button from '../../../components/Button/Button';
 import { IconCheck, IconSearch } from '../../../components/AnalysisIcons/AnalysisIcons';
 import { CROPS } from '../../../constants/crops';
-import { filterModelSupportedCrops, listCrops } from '../../../services/cropsApi';
+import { filterModelSupportedCrops, isEvaluatedByModel, listCrops } from '../../../services/cropsApi';
 import { formatHa } from '../../../utils/format';
 import { Chip, InfoNote, LinkButton } from './ui';
 
@@ -215,6 +215,10 @@ export default function CropsStep({
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
+        <p className="m-0 text-[14px] leading-[1.55] text-muted">
+          Вибір необов’язковий. SIVAY оцінює всі культури каталогу й покаже найкращі; культури, які ви позначите,
+          з’являться окремим блоком із їхнім місцем у рейтингу, навіть якщо вони не в топі.
+        </p>
         <div className="flex h-[52px] items-center gap-2.5 rounded-[14px] border-[1.5px] border-border-main bg-white px-4 focus-within:border-brand">
           <IconSearch size={18} className="text-muted" />
           <label htmlFor={`${ids}-q`} className="sr-only">Пошук культури</label>
@@ -244,6 +248,11 @@ export default function CropsStep({
                       {checked && <IconCheck size={14} />}
                     </span>
                     <span className="flex-1 text-[15px] font-semibold text-brand-text">{crop.name}</span>
+                    {!isEvaluatedByModel(crop) && (
+                      <span className="rounded-full bg-surface-panel px-2 py-0.5 text-[11.5px] text-muted">
+                        Модель не оцінює
+                      </span>
+                    )}
                     <span className="text-[13px] text-muted">{crop.group}</span>
                   </label>
                 </li>
@@ -291,8 +300,8 @@ export default function CropsStep({
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <Button variant="secondary" className="w-full md:w-auto" disabled={submitting} onClick={onBack}>Назад до кроку 2</Button>
-        <Button className="w-full md:w-auto" arrow disabled={selectedIds.length === 0 || activePlotIds.length === 0 || submitting} onClick={onSubmit}>
-          {submitting ? 'Виконуємо аналіз…' : selectedIds.length ? `Перейти до аналізу (${selectedIds.length})` : 'Оберіть культури'}
+        <Button className="w-full md:w-auto" arrow disabled={activePlotIds.length === 0 || submitting} onClick={onSubmit}>
+          {submitting ? 'Виконуємо аналіз…' : selectedIds.length ? `Перейти до аналізу (${selectedIds.length})` : 'Розрахувати найкращі культури'}
         </Button>
       </div>
     </div>

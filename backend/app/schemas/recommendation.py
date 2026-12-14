@@ -32,7 +32,7 @@ class ConstraintsSchema(BaseModel):
 class RecommendationOptionsSchema(BaseModel):
     """Налаштування формату відповіді ML-сервісу."""
 
-    max_results: int = Field(default=5, ge=1, le=5)
+    max_results: int = Field(default=5, ge=1, le=50)
     language: str = "uk"
 
 
@@ -48,6 +48,19 @@ class RecommendationRequest(BaseModel):
     options: RecommendationOptionsSchema = Field(
         default_factory=RecommendationOptionsSchema
     )
+    # Культури, які користувач позначив для порівняння (crop_id моделі). Це позначка, а не фільтр:
+    # модель завжди оцінює весь каталог.
+    compare_crops: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("compare_crops", mode="before")
+    @classmethod
+    def clean_compare_crops(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return value
+        cleaned = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+        return list(dict.fromkeys(cleaned))
 
     @field_validator("as_of_date", mode="before")
     @classmethod
@@ -116,6 +129,8 @@ class MLRecommendationRequest(BaseModel):
     options: RecommendationOptionsSchema = Field(
         default_factory=RecommendationOptionsSchema
     )
+    # None (а не []), щоб поле не потрапляло в запит, коли вибору немає.
+    compare_crops: list[str] | None = None
 
 
 class RecommendationEconomicsSchema(BaseModel):
@@ -138,7 +153,24 @@ class RecommendationResultItemSchema(BaseModel):
     crop_id: str
     name_uk: str | None = None
     score: float | None = None
+    score_lo: float | None = None
+    score_hi: float | None = None
     score_explanation: str | None = None
+    # Підсумковий рейтинг R = (1 - w)*S + w*M, індекс придатності S і вигідності M (0-100).
+    rating_index: float | None = None
+    suitability_index: float | None = None
+    profit_index: float | None = None
+    suitability_rank: int | None = None
+    margin_rank: int | None = None
+    is_profitable: bool | None = None
+    missing_price: bool = False
+    economics_issues: list[str] = Field(default_factory=list)
+    economics_notes_uk: list[str] = Field(default_factory=list)
+    economics_preliminary: bool = False
+    weather_applied: bool = False
+    rotation_applied: bool = False
+    saturated: bool = False
+    is_selected: bool = False
     economics: RecommendationEconomicsSchema | None = None
     gaez: dict[str, Any] | Any | None = None
     sowing: dict[str, Any] | None = None
@@ -147,6 +179,16 @@ class RecommendationResultItemSchema(BaseModel):
 
     model_config = ConfigDict(extra="allow")
    
+
+class SelectedNotRankedSchema(BaseModel):
+    """Обрана користувачем культура, яка не отримала місця в рейтингу."""
+
+    crop_id: str
+    name_uk: str | None = None
+    reason: str
+
+    model_config = ConfigDict(extra="allow")
+
 
 class MLRecommendationResponse(BaseModel):
     """Сира схема відповіді від зовнішнього ML-сервісу."""
@@ -162,12 +204,19 @@ class MLRecommendationResponse(BaseModel):
     message: str | None = None
     detail: Any = None
     missing_inputs: list[str] | None = None
+    # None, коли відповідає стара версія моделі без цих полів.
+    rank_total: int | None = None
+    primary_ok: bool | None = None
+    no_profitable_crop: bool | None = None
+    economics_unknown: bool | None = None
+    selected_not_ranked: list[SelectedNotRankedSchema] = Field(default_factory=list)
+    rating_weights: dict[str, float] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="allow")
 
 
     
-    @field_validator("results", "warnings", mode="before")
+    @field_validator("results", "warnings", "selected_not_ranked", mode="before")
     @classmethod
     def coerce_none_to_list(cls, value: Any) -> Any:
             return [] if value is None else value

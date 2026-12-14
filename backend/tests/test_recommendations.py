@@ -508,8 +508,124 @@ async def test_recommendations_invalid_frontend_payload_returns_422(
         f"/api/v1/plots/{plot_id}/recommendations",
         json={
             "target_season": {"harvest_year": 2027, "include": []},
-            "options": {"max_results": 10},
+            "options": {"max_results": 51},
         },
         headers=auth_headers,
     )
     assert response.status_code == 422
+
+
+MODEL_RESPONSE_WITH_RATING = {
+    **SAMPLE_ML_RESPONSE,
+    "results": [
+        {
+            "rank": 1,
+            "crop_id": "soybean",
+            "name_uk": "Соя",
+            "score": 1.0,
+            "rating_index": 100.0,
+            "suitability_index": 100.0,
+            "profit_index": 100.0,
+            "is_profitable": True,
+            "is_selected": False,
+            "economics": {"price_uah_t": 15000.0, "margin_uah_field": 385503.0},
+        },
+        {
+            "rank": 8,
+            "crop_id": "maize_grain",
+            "name_uk": "Кукурудза",
+            "score": 1.0,
+            "rating_index": None,
+            "suitability_index": 100.0,
+            "profit_index": None,
+            "is_profitable": None,
+            "missing_price": True,
+            "economics_notes_uk": ["Немає ринкової ціни"],
+            "is_selected": True,
+            "economics": {},
+        },
+    ],
+    "rank_total": 12,
+    "primary_ok": True,
+    "no_profitable_crop": False,
+    "economics_unknown": False,
+    "selected_not_ranked": [
+        {"crop_id": "millet", "name_uk": None, "reason": "Модель поки не оцінює цю культуру."}
+    ],
+    "rating_weights": {"suitability": 0.6, "profit": 0.4},
+}
+
+
+@pytest.mark.asyncio
+async def test_recommendations_forward_compare_crops_and_return_rating_fields(
+    async_client: AsyncClient,
+    auth_headers: dict,
+):
+    """compare_crops іде до моделі, а нові поля рейтингу доходять до фронтенду без втрат."""
+    _, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(200, json=MODEL_RESPONSE_WITH_RATING)
+
+    _override_ml_client(handler)
+
+    response = await async_client.post(
+        f"/api/v1/plots/{plot_id}/recommendations",
+        json={
+            "target_season": {"harvest_year": 2027, "include": ["spring"]},
+            "compare_crops": ["maize_grain", "millet"],
+            "options": {"max_results": 50, "language": "uk"},
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+
+    ml_body = captured["body"]
+    assert ml_body["compare_crops"] == ["maize_grain", "millet"]
+    assert ml_body["options"] == {"max_results": 50, "language": "uk"}
+    # Вибір не перетворюється на виключення: модель оцінює весь каталог.
+    assert ml_body["constraints"] == {"excluded_crops": []}
+
+    data = response.json()
+    assert data["rank_total"] == 12
+    assert data["primary_ok"] is True
+    assert data["rating_weights"] == {"suitability": 0.6, "profit": 0.4}
+    assert data["selected_not_ranked"] == [
+        {"crop_id": "millet", "name_uk": None, "reason": "Модель поки не оцінює цю культуру."}
+    ]
+    soy, maize = data["results"]
+    assert soy["rating_index"] == 100.0 and soy["is_profitable"] is True
+    assert maize["rank"] == 8 and maize["is_selected"] is True
+    assert maize["rating_index"] is None and maize["profit_index"] is None
+    assert maize["is_profitable"] is None and maize["missing_price"] is True
+
+
+@pytest.mark.asyncio
+async def test_recommendations_without_selection_do_not_send_compare_crops(
+    async_client: AsyncClient,
+    auth_headers: dict,
+):
+    """Без вибору культур поле не надсилається, тож стара версія моделі лишається сумісною."""
+    _, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(200, json=SAMPLE_ML_RESPONSE)
+
+    _override_ml_client(handler)
+
+    response = await async_client.post(
+        f"/api/v1/plots/{plot_id}/recommendations",
+        json={"target_season": {"harvest_year": 2027, "include": ["spring"]}},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert "compare_crops" not in captured["body"]
+    data = response.json()
+    # Стара відповідь моделі без нових полів лишається валідною.
+    assert data["rank_total"] is None
+    assert data["selected_not_ranked"] == []
+    assert data["results"][0]["rating_index"] is None

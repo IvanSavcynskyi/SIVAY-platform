@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Button from '../../components/Button/Button';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import { getAnalysisDetail, getLatestAnalysisResult } from '../../services/analysisApi';
+import { listCrops } from '../../services/cropsApi';
 import { formatHa } from '../../utils/format';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import { DEMO_SCENARIOS, getDemoScenario } from './lib/demoResults';
@@ -11,8 +12,10 @@ import CropDetailsPanel from './components/CropDetailsPanel';
 import CropRankingList from './components/CropRankingList';
 import FieldConditionsPanel from './components/FieldConditionsPanel';
 import FieldSummaryMap from './components/FieldSummaryMap';
+import RankingBanners from './components/RankingBanners';
 import ResultsHeader from './components/ResultsHeader';
 import { EmptyResultsState, ErrorState, LoadingState } from './components/ResultsStates';
+import SelectedCropsPanel from './components/SelectedCropsPanel';
 import TopCropCard from './components/TopCropCard';
 import WarningsAndSources from './components/WarningsAndSources';
 
@@ -22,6 +25,20 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const [selectedCropId, setSelectedCropId] = useState(null);
   const [detailsById, setDetailsById] = useState({});
   const [detailErrorsById, setDetailErrorsById] = useState({});
+  const [cropsList, setCropsList] = useState(null);
+
+  useEffect(() => {
+    if (mode === 'demo') return undefined;
+    let cancelled = false;
+    listCrops()
+      .then((list) => {
+        if (!cancelled && Array.isArray(list) && list.length > 0) setCropsList(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   const isNumericAnalysisId =
     mode !== 'demo' &&
@@ -256,12 +273,14 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
             </InfoNote>
           )}
 
+          {data.crops.length > 0 && <RankingBanners ranking={data.ranking} />}
+
           {data.crops.length === 0 ? (
             <EmptyResultsState status={data.status} warnings={data.warnings} />
           ) : (
             <>
               <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
-                <TopCropCard crop={data.crops[0]} warnings={data.warnings} />
+                <TopCropCard crop={data.crops[0]} ranking={data.ranking} />
                 <ErrorBoundary
                   title="Помилка відображення карти"
                   message="Не вдалося відобразити карту поля."
@@ -270,13 +289,22 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
                 </ErrorBoundary>
               </div>
 
+              <SelectedCropsPanel
+                crops={data.crops}
+                ranking={data.ranking}
+                selectedCropId={activeCrop?.cropId}
+                onSelect={setSelectedCropId}
+                cropsList={cropsList}
+              />
+
               <CropRankingList
                 crops={data.crops}
+                ranking={data.ranking}
                 selectedCropId={activeCrop?.cropId}
                 onSelect={setSelectedCropId}
               />
 
-              <CropDetailsPanel crop={activeCrop} />
+              <CropDetailsPanel crop={activeCrop} ranking={data.ranking} />
 
               <FieldConditionsPanel conditions={data.conditions} />
             </>

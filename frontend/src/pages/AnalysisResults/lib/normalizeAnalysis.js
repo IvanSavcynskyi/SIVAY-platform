@@ -68,6 +68,12 @@ export function formatScore100(score) {
   return Math.round(score * 1000) / 10;
 }
 
+/** Індекс 0–100 з одним знаком після коми; null, коли значення невідоме (не 0). */
+export function formatIndex(value) {
+  if (!isFiniteNumber(value)) return null;
+  return Math.round(value * 10) / 10;
+}
+
 export function formatNumberUk(value, decimals = 1) {
   if (!isFiniteNumber(value)) return MISSING_LABEL;
   return value.toLocaleString('uk-UA', {
@@ -103,6 +109,42 @@ export function geojsonToPath(geometry) {
   return ring
     .filter((pt) => Array.isArray(pt) && pt.length >= 2 && isFiniteNumber(pt[0]) && isFiniteNumber(pt[1]))
     .map(([lng, lat]) => ({ lat, lng }));
+}
+
+function optionalBoolean(value) {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function normalizeSelectedNotRanked(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && typeof item.crop_id === 'string')
+    .map((item) => ({
+      cropId: item.crop_id,
+      nameUk: item.name_uk || item.crop_id,
+      reason: typeof item.reason === 'string' ? item.reason : '',
+    }));
+}
+
+function normalizeRanking(response, crops) {
+  const isModern = isFiniteNumber(response.rank_total);
+  const weights = response.rating_weights && typeof response.rating_weights === 'object'
+    ? response.rating_weights
+    : null;
+  return {
+    // false для відповіді старої версії моделі без рейтингу R: тоді інтерфейс показує лише придатність.
+    isModern,
+    rankTotal: isModern ? response.rank_total : crops.length,
+    primaryOk: response.primary_ok === true,
+    noProfitableCrop: response.no_profitable_crop === true,
+    economicsUnknown: response.economics_unknown === true,
+    weights:
+      weights && isFiniteNumber(weights.suitability) && isFiniteNumber(weights.profit)
+        ? { suitability: weights.suitability, profit: weights.profit }
+        : null,
+    selectedNotRanked: normalizeSelectedNotRanked(response.selected_not_ranked),
+    verdict: typeof response.verdict === 'string' ? response.verdict : '',
+  };
 }
 
 function normalizeEconomics(econ) {
@@ -220,6 +262,7 @@ export function normalizeAnalysis(response, analysisDetail = null, context = {})
       meta: null,
       field: null,
       crops: [],
+      ranking: null,
       warnings: [],
       conditions: null,
       sources: null,
@@ -235,6 +278,7 @@ export function normalizeAnalysis(response, analysisDetail = null, context = {})
       meta: null,
       field: null,
       crops: [],
+      ranking: null,
       warnings: [],
       conditions: null,
       sources: null,
@@ -260,6 +304,25 @@ export function normalizeAnalysis(response, analysisDetail = null, context = {})
       score: isFiniteNumber(item.score) ? item.score : null,
       score100: formatScore100(item.score),
       scoreExplanation: item.score_explanation || '',
+      // Підсумковий рейтинг R (головне число), індекс придатності S і вигідності M, усе 0–100.
+      ratingIndex: formatIndex(item.rating_index),
+      suitabilityIndex: isFiniteNumber(item.suitability_index)
+        ? formatIndex(item.suitability_index)
+        : formatScore100(item.score),
+      profitIndex: formatIndex(item.profit_index),
+      suitabilityRank: isFiniteNumber(item.suitability_rank) ? item.suitability_rank : null,
+      marginRank: isFiniteNumber(item.margin_rank) ? item.margin_rank : null,
+      // null означає «маржа невідома», а не «збиткова».
+      isProfitable: optionalBoolean(item.is_profitable),
+      missingPrice: item.missing_price === true,
+      economicsNotes: Array.isArray(item.economics_notes_uk)
+        ? item.economics_notes_uk.filter((note) => typeof note === 'string' && note)
+        : [],
+      economicsPreliminary: item.economics_preliminary === true,
+      weatherApplied: item.weather_applied === true,
+      rotationApplied: item.rotation_applied === true,
+      saturated: item.saturated === true,
+      isSelected: item.is_selected === true,
       economics: normalizeEconomics(item.economics),
       gaez: normalizeGaez(cropDetail?.gaez),
       weighted: normalizeWeighted(cropDetail?.weighted),
@@ -313,6 +376,7 @@ export function normalizeAnalysis(response, analysisDetail = null, context = {})
       path,
     },
     crops,
+    ranking: normalizeRanking(response, crops),
     warnings: Array.isArray(response.warnings) ? response.warnings : [],
     conditions: detail
       ? {

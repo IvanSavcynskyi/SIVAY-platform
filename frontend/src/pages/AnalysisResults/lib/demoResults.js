@@ -353,6 +353,105 @@ export const TEST_FIXTURE_ANALYSIS_DETAIL = {
   ],
 };
 
+
+/**
+ * Synthetic fixtures for the combined rating R = 0.6*S + 0.4*M (see SIVAY-model docs/api-contract.md).
+ * M is the min-max normalised margin over all evaluated crops, so the numbers below are mutually consistent.
+ */
+const RATING_ROWS = [
+  { rank: 1, id: 'soybean', name: 'Соя', s: 100, m: 100, price: 15000, yieldT: 9.7, costs: 83100, margin: 62400, sat: true },
+  { rank: 2, id: 'maize_grain', name: 'Кукурудза', s: 100, m: 60.3, price: 7800, yieldT: 25.0, costs: 168200, margin: 26800, sat: true, prelim: true },
+  { rank: 3, id: 'sunflower', name: 'Соняшник', s: 95, m: 41.0, price: 17000, yieldT: 7.0, costs: 109500, margin: 9500, sat: false },
+  { rank: 4, id: 'barley_spring', name: 'Ячмінь ярий', s: 100, m: 12.4, price: 7800, yieldT: 10.1, costs: 94920, margin: -16140, sat: true },
+  { rank: 5, id: 'wheat_spring', name: 'Пшениця яра', s: 88.5, m: 25.6, price: 7200, yieldT: 9.0, costs: 69100, margin: -4300, sat: false },
+  { rank: 6, id: 'pea_dry', name: 'Горох сухий', s: 100, m: 0, price: 13000, yieldT: 6.5, costs: 111703, margin: -27203, sat: true, selected: true },
+];
+
+function ratingResult(row, { economics }) {
+  const rating = economics ? Math.round((0.6 * row.s + 0.4 * row.m) * 10) / 10 : null;
+  return {
+    rank: row.rank,
+    crop_id: row.id,
+    name_uk: row.name,
+    score: row.s / 100,
+    score_explanation: `Індекс придатності: ${row.s} зі 100 (GAEZ, сівозміна, погода).`,
+    rating_index: rating,
+    suitability_index: row.s,
+    profit_index: economics ? row.m : null,
+    suitability_rank: row.rank,
+    margin_rank: economics ? row.rank : null,
+    is_profitable: economics ? row.margin > 0 : null,
+    missing_price: !economics,
+    economics_issues: economics ? [] : ['ECON_PRICE_MISSING'],
+    economics_notes_uk: economics ? [] : ['Немає ринкової ціни'],
+    economics_preliminary: Boolean(economics && row.prelim),
+    weather_applied: false,
+    rotation_applied: true,
+    saturated: row.sat,
+    is_selected: Boolean(row.selected) || row.id === 'maize_grain',
+    economics: economics
+      ? {
+          price_uah_t: row.price,
+          price_date: '2026-10-15',
+          yield_t_field: row.yieldT,
+          revenue_uah_field: Math.round(row.price * row.yieldT),
+          costs_uah_field: row.costs,
+          margin_uah_field: row.margin,
+        }
+      : {
+          price_uah_t: null,
+          price_date: null,
+          yield_t_field: row.yieldT,
+          revenue_uah_field: null,
+          costs_uah_field: null,
+          margin_uah_field: null,
+        },
+  };
+}
+
+export const RATING_EXAMPLE_RESPONSE = {
+  recommendation_id: 'rec_demo_rating',
+  snapshot_id: 'snap_demo_rating',
+  status: 'limited',
+  verdict: 'Перший кандидат для розгляду — Соя.',
+  as_of_date: '2026-10-21',
+  demo: true,
+  results: RATING_ROWS.map((row) => ratingResult(row, { economics: true })),
+  warnings: ['Посівне вікно для озимих завершилося.'],
+  rank_total: 12,
+  primary_ok: true,
+  no_profitable_crop: false,
+  economics_unknown: false,
+  selected_not_ranked: [
+    { crop_id: 'millet', name_uk: null, reason: 'Модель поки не оцінює цю культуру.' },
+  ],
+  rating_weights: { suitability: 0.6, profit: 0.4 },
+};
+
+export const RATING_NO_ECONOMICS_RESPONSE = {
+  ...RATING_EXAMPLE_RESPONSE,
+  recommendation_id: 'rec_demo_rating_no_economics',
+  verdict: 'Однакова оцінка серед лідерів рейтингу — Соя, Кукурудза, Ячмінь ярий.',
+  results: RATING_ROWS.map((row) => ratingResult(row, { economics: false })),
+  primary_ok: false,
+  economics_unknown: true,
+};
+
+export const RATING_NO_PROFIT_RESPONSE = {
+  ...RATING_EXAMPLE_RESPONSE,
+  recommendation_id: 'rec_demo_rating_no_profit',
+  verdict: 'За поточними цінами жодна з оцінених культур не прибуткова. Найвища придатність — Соя.',
+  results: RATING_EXAMPLE_RESPONSE.results.map((crop) => ({
+    ...crop,
+    rating_index: Math.round(0.6 * crop.suitability_index * 10) / 10,
+    profit_index: 0,
+    is_profitable: false,
+    economics: { ...crop.economics, margin_uah_field: -Math.abs(crop.economics.margin_uah_field ?? 1000) },
+  })),
+  primary_ok: false,
+  no_profitable_crop: true,
+};
+
 export const DEMO_SCENARIOS = [
   {
     id: 'ok',
@@ -505,6 +604,27 @@ export const DEMO_SCENARIOS = [
       errorMessage: 'Сервіс тимчасово недоступний.',
       isDemoView: true,
     },
+  },
+  {
+    id: 'rating',
+    label: 'Новий рейтинг (тест-фікстура)',
+    response: RATING_EXAMPLE_RESPONSE,
+    analysisDetail: null,
+    context: { fieldName: 'Поле Полтава (приклад)', harvestYear: 2027, isDemoView: true },
+  },
+  {
+    id: 'rating-no-economics',
+    label: 'Рейтинг без економіки',
+    response: RATING_NO_ECONOMICS_RESPONSE,
+    analysisDetail: null,
+    context: { fieldName: 'Поле Полтава (приклад)', harvestYear: 2027, isDemoView: true },
+  },
+  {
+    id: 'rating-no-profit',
+    label: 'Жодна не прибуткова',
+    response: RATING_NO_PROFIT_RESPONSE,
+    analysisDetail: null,
+    context: { fieldName: 'Поле Полтава (приклад)', harvestYear: 2027, isDemoView: true },
   },
 ];
 

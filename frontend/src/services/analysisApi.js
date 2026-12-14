@@ -1,12 +1,14 @@
 import { apiRequest, getStoredToken } from '../components/AuthModal/authApi.js';
 import { makePlot } from '../pages/NewAnalysis/lib/plots.js';
-import { filterModelSupportedCrops, listCrops } from './cropsApi.js';
+import { listCrops } from './cropsApi.js';
 import { getFieldPlotsHistory, savePlotCropHistory } from './historyApi.js';
 import { savePlotsLayoutBatch } from './plotsApi.js';
 
 const STORAGE_KEY = 'sivay.analysis.v1';
 const RESULTS_STORAGE_KEY = 'sivay.analysis.results.v1';
 const CURRENT_YEAR = new Date().getFullYear();
+// Модель оцінює весь каталог; просимо всі культури, а топ-N вибирає інтерфейс.
+const MAX_RESULTS = 50;
 const VALID_SEASON_PERIODS = ['winter', 'spring', 'summer'];
 const VALID_INPUT_LEVELS = ['high', 'low'];
 const VALID_IRRIGATION_TYPES = ['none', 'irrigated'];
@@ -335,15 +337,19 @@ export async function listCropProposals() {
   return clone(read().cropProposals);
 }
 
-export function buildExcludedCropCodes(candidateCropIds = [], availableCrops = []) {
-  const modelCrops = filterModelSupportedCrops(availableCrops);
-  if (modelCrops.length === 0) return [];
+/**
+ * Коди культур, які користувач позначив для порівняння (crop_id моделі).
+ * Це позначка, а не фільтр: модель завжди оцінює весь каталог, а вибрані культури
+ * повертаються окремо зі своїм справжнім місцем у рейтингу.
+ */
+export function buildCompareCropCodes(candidateCropIds = [], availableCrops = []) {
   const selectedSet = new Set(candidateCropIds.map((id) => String(id)));
+  if (selectedSet.size === 0) return [];
   return Array.from(
     new Set(
-      modelCrops
-        .filter((c) => !selectedSet.has(String(c.id)))
-        .map((c) => c.code)
+      availableCrops
+        .filter((c) => selectedSet.has(String(c.id)))
+        .map((c) => (typeof c.code === 'string' ? c.code.trim() : ''))
         .filter(Boolean)
     )
   );
@@ -360,7 +366,7 @@ export function prepareAnalysisPayload({
   seasonPeriods = VALID_SEASON_PERIODS,
   management = {},
   targetPlotIds = null,
-  maxResults = 5,
+  maxResults = MAX_RESULTS,
 }) {
   const resolvedFieldId = field?.id ?? fieldId;
   if (resolvedFieldId == null || resolvedFieldId === '') {
@@ -395,7 +401,7 @@ export function prepareAnalysisPayload({
 
   const inputLevel = VALID_INPUT_LEVELS.includes(management?.inputLevel) ? management.inputLevel : 'high';
   const irrigation = VALID_IRRIGATION_TYPES.includes(management?.irrigation) ? management.irrigation : 'none';
-  const clampedMaxResults = Math.min(5, Math.max(1, Number(maxResults) || 5));
+  const clampedMaxResults = Math.min(MAX_RESULTS, Math.max(1, Number(maxResults) || MAX_RESULTS));
 
   const sourcePlots = Array.isArray(plots) ? plots : Array.isArray(season?.plots) ? season.plots : [];
   if (sourcePlots.length === 0) {
@@ -423,13 +429,10 @@ export function prepareAnalysisPayload({
     throw fail('NO_TARGET_PLOTS', 'Оберіть хоча б одну ділянку для аналізу.');
   }
 
-  if (!Array.isArray(candidateCropIds) || candidateCropIds.length === 0) {
-    throw fail('NO_CANDIDATE_CROPS', 'Оберіть хоча б одну культуру для аналізу.');
-  }
-
+  // Вибір культур необов'язковий: без нього модель просто покаже найкращі культури каталогу.
   const normalizedCropIds = Array.from(
     new Set(
-      candidateCropIds.map((id) => {
+      (Array.isArray(candidateCropIds) ? candidateCropIds : []).map((id) => {
         const num = Number(id);
         if (!Number.isInteger(num) || num <= 0) {
           throw fail('INVALID_CROP_ID', 'Вибрана культура має некоректний числовий ID.');
@@ -464,7 +467,7 @@ export function prepareAnalysisPayload({
     });
   }
 
-  const excludedCropCodes = buildExcludedCropCodes(normalizedCropIds, availableCrops);
+  const compareCropCodes = buildCompareCropCodes(normalizedCropIds, availableCrops);
   const targetSeason = {
     harvest_year: resolvedHarvestYear,
     include: normalizedPeriods,
@@ -474,14 +477,16 @@ export function prepareAnalysisPayload({
     irrigation,
   };
 
-  // economics не передаємо, доки не виправлено economics.market_prices на бекенді
+  // economics не передаємо: бекенд сам підставляє ціни з парсера.
+  // Невибрані культури більше не виключаємо: модель оцінює весь каталог (див. buildCompareCropCodes).
   const recommendationRequest = {
     as_of_date: new Date().toISOString().slice(0, 10),
     target_season: targetSeason,
     management: normalizedManagement,
     constraints: {
-      excluded_crops: excludedCropCodes,
+      excluded_crops: [],
     },
+    ...(compareCropCodes.length > 0 ? { compare_crops: compareCropCodes } : {}),
     options: {
       max_results: clampedMaxResults,
       language: 'uk',
@@ -499,7 +504,7 @@ export function prepareAnalysisPayload({
     targetPlots,
     cropHistory,
     candidateCropIds: normalizedCropIds,
-    excludedCropCodes,
+    compareCropCodes,
     recommendationRequest,
   };
 }

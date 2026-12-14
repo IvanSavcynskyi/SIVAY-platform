@@ -121,6 +121,99 @@ class RecommendationServiceTests(unittest.TestCase):
         self.assertEqual(enriched.results[0].economics.price_date, "2026-10-20")
         self.assertEqual(enriched.results[0].economics.revenue_uah_field, 35000.0)
 
+    def test_compare_crops_are_passed_only_when_selected(self):
+        plot = Plot(
+            id=42,
+            field_id=10,
+            year=2026,
+            label="A",
+            geom={"type": "Polygon", "coordinates": [[[34.5, 49.59], [34.53, 49.59], [34.53, 49.62], [34.5, 49.59]]]},
+        )
+        base = {"as_of_date": "2026-10-21", "target_season": {"harvest_year": 2027, "include": ["spring"]}}
+
+        without = build_ml_request(
+            plot=plot, history_records=[], request_in=RecommendationRequest.model_validate(base)
+        ).model_dump(mode="json", exclude_none=True)
+        # Без вибору поле не надсилається, тож стара версія моделі лишається сумісною.
+        self.assertNotIn("compare_crops", without)
+
+        selected = build_ml_request(
+            plot=plot,
+            history_records=[],
+            request_in=RecommendationRequest.model_validate(
+                {**base, "compare_crops": [" maize_grain ", "oat", "oat", ""]}
+            ),
+        ).model_dump(mode="json", exclude_none=True)
+        self.assertEqual(selected["compare_crops"], ["maize_grain", "oat"])
+
+    def test_options_accept_up_to_fifty_results(self):
+        base = {"target_season": {"harvest_year": 2027, "include": ["spring"]}}
+        ok = RecommendationRequest.model_validate({**base, "options": {"max_results": 50}})
+        self.assertEqual(ok.options.max_results, 50)
+        with self.assertRaises(Exception):
+            RecommendationRequest.model_validate({**base, "options": {"max_results": 51}})
+
+    def test_new_model_fields_survive_validation_and_old_models_still_parse(self):
+        new = MLRecommendationResponse.model_validate(
+            {
+                "status": "ok",
+                "results": [
+                    {
+                        "rank": 8,
+                        "crop_id": "maize_grain",
+                        "name_uk": "Кукурудза",
+                        "rating_index": 78.2,
+                        "suitability_index": 100.0,
+                        "profit_index": None,
+                        "is_profitable": None,
+                        "is_selected": True,
+                    }
+                ],
+                "rank_total": 12,
+                "primary_ok": False,
+                "no_profitable_crop": False,
+                "economics_unknown": True,
+                "selected_not_ranked": [{"crop_id": "millet", "name_uk": None, "reason": "Модель поки не оцінює цю культуру."}],
+                "rating_weights": {"suitability": 0.6, "profit": 0.4},
+            }
+        )
+        dumped = new.model_dump()
+        self.assertEqual(dumped["rank_total"], 12)
+        self.assertIsNone(dumped["results"][0]["profit_index"])
+        self.assertTrue(dumped["results"][0]["is_selected"])
+        self.assertEqual(dumped["selected_not_ranked"][0]["crop_id"], "millet")
+        self.assertEqual(dumped["rating_weights"], {"suitability": 0.6, "profit": 0.4})
+
+        old = MLRecommendationResponse.model_validate(
+            {"status": "ok", "results": [{"rank": 1, "crop_id": "oat", "score": 0.8}], "warnings": []}
+        )
+        self.assertIsNone(old.rank_total)
+        self.assertIsNone(old.results[0].rating_index)
+        self.assertEqual(old.selected_not_ranked, [])
+
+    def test_market_price_fallback_clears_missing_price_flag(self):
+        ml_resp = MLRecommendationResponse.model_validate(
+            {
+                "status": "ok",
+                "results": [
+                    {
+                        "rank": 1,
+                        "crop_id": "oat",
+                        "missing_price": True,
+                        "economics_issues": ["ECON_PRICE_MISSING", "ECON_COST_MISSING"],
+                        "economics_notes_uk": ["Немає ринкової ціни", "Немає даних про витрати"],
+                        "economics": {"price_uah_t": None, "yield_t_field": 5.0},
+                    }
+                ],
+            }
+        )
+        item = apply_market_prices_fallback(
+            ml_resp, {"oat": {"price_uah_t": 7000.0, "price_date": "2026-10-20"}}
+        ).results[0]
+        self.assertFalse(item.missing_price)
+        self.assertEqual(item.economics_issues, ["ECON_COST_MISSING"])
+        self.assertEqual(item.economics_notes_uk, ["Немає даних про витрати"])
+
     def test_parse_parser_price_handles_text_formats(self):
         self.assertEqual(parse_parser_price("10 500"), 10500.0)
         self.assertEqual(parse_parser_price("10500,50"), 10500.5)
