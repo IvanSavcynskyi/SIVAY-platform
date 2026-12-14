@@ -26,7 +26,7 @@ export function ErrorState({ message, onRetry }) {
       <InfoNote tone="error">
         <strong>Не вдалося отримати результати аналізу.</strong>
         <br />
-        {message || 'Виникла помилка під час звернення до сервісу.'}
+        {message || 'Сервіс тимчасово недоступний.'}
       </InfoNote>
       <div className="flex flex-wrap gap-3">
         {onRetry && (

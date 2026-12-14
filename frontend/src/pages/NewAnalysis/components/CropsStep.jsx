@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import Button from '../../../components/Button/Button';
-import { IconCheck, IconSearch, IconShield } from '../../../components/AnalysisIcons/AnalysisIcons';
+import { IconCheck, IconSearch } from '../../../components/AnalysisIcons/AnalysisIcons';
 import { CROPS } from '../../../constants/crops';
 import { filterModelSupportedCrops, listCrops } from '../../../services/cropsApi';
 import { formatHa } from '../../../utils/format';
@@ -52,7 +52,7 @@ export default function CropsStep({
             setCropsList(CROPS);
           } else {
             setCropsList([]);
-            setCropsError(error?.message || 'Не вдалося завантажити довідник культур із сервера.');
+            setCropsError(error?.message || 'Не вдалося завантажити дані.');
           }
         }
       })
@@ -73,7 +73,7 @@ export default function CropsStep({
       })
       .catch((error) => {
         setCropsList([]);
-        setCropsError(error?.message || 'Не вдалося завантажити довідник культур із сервера.');
+        setCropsError(error?.message || 'Не вдалося завантажити дані.');
       })
       .finally(() => {
         setLoadingCrops(false);
@@ -196,7 +196,6 @@ export default function CropsStep({
               <span className="text-[12px] font-bold tracking-[0.4px] text-muted uppercase">
                 Ділянки для аналізу ({activePlotIds.length} з {seasonPlots.length})
               </span>
-              <span className="text-[12px] text-muted">Модель розраховує рекомендації окремо для кожної вибраної ділянки.</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {seasonPlots.map((p) => (
@@ -254,7 +253,7 @@ export default function CropsStep({
         )}
         {unsupportedCount > 0 && !loadingCrops && !cropsError && (
           <p className="m-0 text-[12.5px] text-muted">
-            Показано {modelCrops.length} культур, які підтримує ML-модель (ще {unsupportedCount} з довідника доступні лише для історії посівів на кроці 2).
+            Доступно {modelCrops.length} культур для прогнозу.
           </p>
         )}
       </div>
@@ -262,11 +261,7 @@ export default function CropsStep({
       {result && (
         <InfoNote tone={result.failedPlots?.length ? 'warning' : 'info'}>
           {result.isDemo ? (
-            <>
-              <strong>Демо-режим: дані підготовлено до аналізу (сезон {result.payload?.previousSeasonYear} → врожай {result.payload?.targetHarvestYear}).</strong>
-              <br />
-              {result.message}
-            </>
+            <strong>Демонстраційні дані</strong>
           ) : (
             <div className="flex flex-col gap-2">
               <strong>
@@ -295,10 +290,7 @@ export default function CropsStep({
       )}
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <Button variant="secondary" className="w-full md:w-auto" disabled={submitting} onClick={onBack}>Назад до кроку 2</Button>
-          <p className="m-0 flex items-center gap-2 text-[13px] text-muted"><IconShield size={16} className="text-brand-dark" />Дані поля використовуються лише для цього розрахунку.</p>
-        </div>
+        <Button variant="secondary" className="w-full md:w-auto" disabled={submitting} onClick={onBack}>Назад до кроку 2</Button>
         <Button className="w-full md:w-auto" arrow disabled={selectedIds.length === 0 || activePlotIds.length === 0 || submitting} onClick={onSubmit}>
           {submitting ? 'Виконуємо аналіз…' : selectedIds.length ? `Перейти до аналізу (${selectedIds.length})` : 'Оберіть культури'}
         </Button>

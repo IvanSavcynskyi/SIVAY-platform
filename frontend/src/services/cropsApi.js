@@ -70,7 +70,7 @@ export async function listCrops({ forceRefresh = false } = {}) {
   });
 
   if (!response.ok) {
-    throw new Error(response.message || 'Не вдалося завантажити довідник культур із сервера.');
+    throw new Error(response.message || 'Не вдалося завантажити дані.');
   }
 
   if (Array.isArray(response.data) && response.data.length > 0) {

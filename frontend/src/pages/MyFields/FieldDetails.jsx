@@ -68,7 +68,7 @@ export default function FieldDetails({ fieldId }) {
             .then((list) => ({ ok: true, list: Array.isArray(list) ? list : [] }))
             .catch((err) => ({
               ok: false,
-              message: err?.message || 'Не вдалося завантажити останні аналізи.',
+              message: err?.message || 'Не вдалося завантажити дані.',
             }))
         : Promise.resolve({ ok: true, list: [] }),
     ])
@@ -315,7 +315,7 @@ export default function FieldDetails({ fieldId }) {
 
         {seasonEntries.length === 0 ? (
           <InfoNote tone="info">
-            Історію посівів для цього поля ще не додано. Ви можете вказати попередні культури під час запуску нового аналізу.
+            Історію посівів ще не додано.
           </InfoNote>
         ) : (
           <div className="flex flex-col gap-3">
@@ -387,7 +387,7 @@ export default function FieldDetails({ fieldId }) {
           <InfoNote tone="error">{analysesError}</InfoNote>
         ) : recentAnalyses.length === 0 ? (
           <InfoNote tone="info">
-            Для цього поля ще не запускали аналізів. Натисніть «Новий аналіз», щоб отримати рекомендації культур.
+            Аналізів для цього поля ще немає.
           </InfoNote>
         ) : (
           <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">

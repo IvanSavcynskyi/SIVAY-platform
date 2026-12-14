@@ -88,7 +88,7 @@ export async function listPlots(fieldId, yearOrOptions) {
   });
 
   if (!result.ok) {
-    throw createApiError(result, 'Не вдалося завантажити ділянки поля з сервера.');
+    throw createApiError(result, 'Не вдалося завантажити дані.');
   }
 
   const rawList = Array.isArray(result.data) ? result.data : [];
@@ -118,7 +118,7 @@ export async function createPlot(fieldId, { label, geom, path, year } = {}) {
   });
 
   if (!result.ok || !result.data?.id) {
-    throw createApiError(result, 'Не вдалося створити ділянку на сервері.');
+    throw createApiError(result, 'Не вдалося зберегти ділянку.');
   }
 
   return normalizePlotResponse(result.data);
@@ -168,7 +168,7 @@ export async function savePlotsLayoutBatch(fieldId, { year, plots } = {}) {
   });
 
   if (!result.ok) {
-    throw createApiError(result, 'Не вдалося зберегти розбивку ділянок на сервері.');
+    throw createApiError(result, 'Не вдалося зберегти розбивку ділянок.');
   }
 
   const rawList = Array.isArray(result.data) ? result.data : [];
@@ -205,7 +205,7 @@ export async function updatePlot(fieldId, plotId, { label, geom, path, year } = 
   });
 
   if (!result.ok || !result.data?.id) {
-    throw createApiError(result, 'Не вдалося оновити ділянку на сервері.');
+    throw createApiError(result, 'Не вдалося оновити ділянку.');
   }
 
   return normalizePlotResponse(result.data);
@@ -224,7 +224,7 @@ export async function deletePlot(fieldId, plotId) {
   });
 
   if (!result.ok) {
-    throw createApiError(result, 'Не вдалося видалити ділянку на сервері.');
+    throw createApiError(result, 'Не вдалося видалити ділянку.');
   }
 
   return true;

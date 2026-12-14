@@ -219,7 +219,7 @@ test('5. signIn: handles 401 Incorrect credentials with localized error message'
 
   assert.equal(result.ok, false);
   assert.equal(result.status, 401);
-  assert.equal(result.message, 'Невірний логін або пароль.');
+  assert.equal(result.message, 'Невірний email або пароль.');
   assert.equal(getStoredToken(), null);
 });
 
@@ -250,7 +250,7 @@ test('7. signOut: clears tokens from storage', () => {
   assert.equal(getStoredToken(), null);
 });
 
-test('8. apiRequest: provides actionable messages on 502 Bad Gateway and 500 server error', async () => {
+test('8. apiRequest: provides clean user-facing messages on 502 and 500 server error', async () => {
   globalThis.fetch = async () => ({
     ok: false,
     status: 502,
@@ -267,14 +267,13 @@ test('8. apiRequest: provides actionable messages on 502 Bad Gateway and 500 ser
 
   assert.equal(res502.ok, false);
   assert.equal(res502.status, 502);
-  assert.ok(res502.message.includes('502 (Bad Gateway)'));
-  assert.ok(res502.message.includes('8000'));
+  assert.equal(res502.message, 'Сервіс тимчасово недоступний.');
 
   globalThis.fetch = async () => ({
     ok: false,
     status: 500,
     json: async () => ({
-      detail: '',
+      detail: 'Internal traceback detail should not leak',
     }),
   });
 
@@ -286,7 +285,7 @@ test('8. apiRequest: provides actionable messages on 502 Bad Gateway and 500 ser
 
   assert.equal(res500.ok, false);
   assert.equal(res500.status, 500);
-  assert.ok(res500.message.includes('500'));
+  assert.equal(res500.message, 'Помилка сервера. Спробуйте пізніше.');
 });
 
 test('9. updateCurrentUser: sends PATCH /api/v1/auth/me with normalized UserUpdate payload', async () => {

@@ -37,13 +37,13 @@ export function clearStoredToken() {
 function formatDetailMessage(detail) {
   if (typeof detail === 'string' && detail.trim()) {
     if (detail.includes('Incorrect username or password') || detail.includes('Incorrect email or password')) {
-      return 'Невірний логін або пароль.';
+      return 'Невірний email або пароль.';
     }
     if (detail.includes('already registered') || detail.includes('already exists') || detail.includes('вже існує')) {
       return 'Користувач із такою електронною поштою вже зареєстрований.';
     }
     if (detail.includes('Not authenticated') || detail.includes('Could not validate credentials')) {
-      return 'Сесія закінчилася. Будь ласка, увійдіть знову.';
+      return 'Сесія закінчилася. Увійдіть знову.';
     }
     return detail;
   }
@@ -74,10 +74,11 @@ export async function apiRequest(path, options = {}) {
   try {
     const url = `${API_BASE_URL}${path}`;
     response = await fetch(url, options);
-  } catch {
+  } catch (err) {
+    console.error('API connection error:', path, err?.message || err);
     return {
       ok: false,
-      message: 'Не вдалося підключитися до сервера. Перевірте, чи запущений бекенд.',
+      message: 'Помилка підключення до сервера.',
     };
   }
 
@@ -85,23 +86,23 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const rawDetail = data?.detail || data?.message || data?.error;
-    let message = formatDetailMessage(rawDetail);
+    console.error('API error:', { path, status: response.status, detail: rawDetail });
+
+    let message = response.status >= 500 ? '' : formatDetailMessage(rawDetail);
 
     if (!message) {
-      if (response.status === 502 || response.status === 504) {
-        message = 'Помилка 502 (Bad Gateway): не вдалося з\'єднатися з бекендом. Перевірте, чи запущений сервер FastAPI (uvicorn) та чи співпадає порт (очікується http://127.0.0.1:8000).';
-      } else if (response.status === 500) {
-        message = 'Помилка 500: внутрішня помилка сервера бекенду. Перевірте, чи створені таблиці в PostgreSQL та логи у терміналі бекенду.';
+      if (response.status === 502 || response.status === 503 || response.status === 504) {
+        message = 'Сервіс тимчасово недоступний.';
+      } else if (response.status >= 500) {
+        message = 'Помилка сервера. Спробуйте пізніше.';
       } else if (response.status === 404) {
-        message = 'Помилка 404: ендпоінт не знайдено на сервері.';
+        message = 'Дані не знайдено.';
       } else if (response.status === 401 || response.status === 403) {
-        message = 'Невірний логін або пароль.';
+        message = 'Невірний email або пароль.';
       } else if (response.status === 429) {
-        message = 'Забагато спроб авторизації. Спробуйте пізніше.';
-      } else if (response.status === 503) {
-        message = 'Сервіс тимчасово недоступний. Спробуйте пізніше.';
+        message = 'Забагато спроб. Спробуйте пізніше.';
       } else {
-        message = `Помилка сервера (${response.status}).`;
+        message = 'Не вдалося виконати запит.';
       }
     }
 
@@ -125,7 +126,7 @@ async function completeTokenAuth(result) {
   if (!token) {
     return {
       ok: false,
-      message: 'Сервер не повернув токен авторизації.',
+      message: 'Помилка авторизації.',
     };
   }
 
@@ -357,6 +358,6 @@ export async function requestPasswordReset() {
   return {
     ok: false,
     notConnected: true,
-    message: 'Відновлення пароля наразі налаштовується на сервері.',
+    message: 'Відновлення пароля тимчасово недоступне.',
   };
 }

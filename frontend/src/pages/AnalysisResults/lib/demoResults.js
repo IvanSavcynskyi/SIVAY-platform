@@ -356,7 +356,7 @@ export const TEST_FIXTURE_ANALYSIS_DETAIL = {
 export const DEMO_SCENARIOS = [
   {
     id: 'ok',
-    label: 'Успішний (приклад моделі)',
+    label: 'Успішний',
     response: BASE_EXAMPLE_RESPONSE,
     analysisDetail: TEST_FIXTURE_ANALYSIS_DETAIL,
     context: {
@@ -367,7 +367,7 @@ export const DEMO_SCENARIOS = [
   },
   {
     id: 'ok-economics',
-    label: 'З економікою (тест-фікстура)',
+    label: 'З економікою',
     response: {
       ...BASE_EXAMPLE_RESPONSE,
       demo: true,
@@ -420,14 +420,14 @@ export const DEMO_SCENARIOS = [
     },
     analysisDetail: TEST_FIXTURE_ANALYSIS_DETAIL,
     context: {
-      fieldName: 'Поле Полтава (тестова економіка)',
+      fieldName: 'Поле Полтава (приклад)',
       harvestYear: 2027,
       isDemoView: true,
     },
   },
   {
     id: 'limited',
-    label: 'Обмежений (без /analysis)',
+    label: 'З обмеженнями',
     response: {
       ...BASE_EXAMPLE_RESPONSE,
       status: 'limited',
@@ -497,12 +497,12 @@ export const DEMO_SCENARIOS = [
   },
   {
     id: 'error',
-    label: 'Помилка сервера',
+    label: 'Помилка',
     response: null,
     analysisDetail: null,
     context: {
       state: 'error',
-      errorMessage: 'Сервіс аналізу тимчасово недоступний; повторіть запит пізніше.',
+      errorMessage: 'Сервіс тимчасово недоступний.',
       isDemoView: true,
     },
   },

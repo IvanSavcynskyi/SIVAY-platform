@@ -405,7 +405,7 @@ test('6. cropsApi: listCrops propagates server errors when authenticated', async
     json: async () => ({ detail: 'Помилка бази даних культур' }),
   });
 
-  await assert.rejects(() => listCrops({ forceRefresh: true }), /Помилка бази даних культур/);
+  await assert.rejects(() => listCrops({ forceRefresh: true }), /Помилка сервера\. Спробуйте пізніше\./);
 });
 
 test('7. prepareAnalysisPayload & submitAnalysisRequest: filters unconfirmed local history, fixes targetHarvestYear, validates IDs', async () => {
@@ -567,7 +567,7 @@ test('8. plotsApi: listPlots filters by year and savePlotsLayoutBatch formats pa
   };
   await assert.rejects(
     () => savePlotsLayoutBatch(10, { year: 2025, plots: [{ label: 'A', path: SAMPLE_PATH }] }),
-    /Не вдалося підключитися до сервера/
+    /Помилка підключення до сервера/
   );
 });
 

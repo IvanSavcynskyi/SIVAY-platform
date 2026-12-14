@@ -282,7 +282,7 @@ test('9. createField: fails cleanly without using fake fallback plot id when plo
         areaHa: 10.0,
       });
     },
-    /Plot creation failed/i
+    /Помилка сервера\. Спробуйте пізніше\./
   );
 });
 
@@ -400,7 +400,7 @@ test('13. saveCropRecord: does not hide error when saving to backend fails', asy
     async () => {
       await saveCropRecord(mockField, curYear, 999, 1);
     },
-    /Internal Server Error/
+    /Помилка сервера\. Спробуйте пізніше\./
   );
 });
 

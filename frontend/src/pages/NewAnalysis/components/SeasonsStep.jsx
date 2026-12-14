@@ -166,7 +166,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     run(async () => {
       onFieldChange(await saveSeasonLayout(field, effectiveYear, editPlotsRef.current));
       setMode('view');
-      info(`Поділ сезону ${effectiveYear} збережено. Інші сезони не змінено.`);
+      info(`Поділ сезону ${effectiveYear} збережено.`);
     });
 
   const pickTool = (next) => {
@@ -234,7 +234,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
       onFieldChange(updated);
       setActiveYear(targetYear);
       setMode('view');
-      info(`Сезон ${targetYear} створено. Попередні сезони лишилися без змін.`);
+      info(`Сезон ${targetYear} створено.`);
     });
   };
 
@@ -465,10 +465,6 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                   Об’єднати вибрані
                 </Button>
               )}
-
-              <InfoNote tone="info">
-                Після підтвердження ви зможете обрати попередню культуру для кожної ділянки окремо.
-              </InfoNote>
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-1">

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import Button from '../../../components/Button/Button';
-import { IconCheck, IconPin, IconPolygon, IconSearch, IconShield } from '../../../components/AnalysisIcons/AnalysisIcons';
+import { IconCheck, IconPin, IconPolygon, IconSearch } from '../../../components/AnalysisIcons/AnalysisIcons';
 import GoogleMapView from '../../../components/GoogleMap/GoogleMapView';
 import { isMapsConfigured } from '../../../components/GoogleMap/loadGoogleMaps';
 import { DrawPolygonLayer, FieldBoundaryLayer, LocationMarker } from '../../../components/GoogleMap/MapLayers';
@@ -53,7 +53,7 @@ export default function FieldStep({ onFieldReady, createOnly = false }) {
       .catch((error) => {
         if (!cancelled) {
           setSavedFields([]);
-          setFieldsError(error?.message || 'Не вдалося завантажити збережені поля з сервера.');
+          setFieldsError(error?.message || 'Не вдалося завантажити дані.');
         }
       })
       .finally(() => {
@@ -79,7 +79,7 @@ export default function FieldStep({ onFieldReady, createOnly = false }) {
       } catch {
         if (!cancelled) {
           setSuggestions([]);
-          setSearchError('Пошук недоступний. Перевірте налаштування Google Maps або введіть координати.');
+          setSearchError('Пошук тимчасово недоступний. Введіть координати.');
         }
       } finally {
         if (!cancelled) setSearching(false);
@@ -327,19 +327,15 @@ export default function FieldStep({ onFieldReady, createOnly = false }) {
               </div>
             )}
 
-            <InfoNote>
-              <strong>Пошук лише переміщує карту до вибраного місця.</strong> Він не визначає ваше поле автоматично — позначте його межі на карті.
-            </InfoNote>
             <Button className="h-[52px] w-full text-base" onClick={startDrawing}>
               <span className="inline-flex items-center gap-2"><IconPolygon size={18} />Позначити межі поля</span>
             </Button>
             {!createOnly && !isMapsConfigured() && (
               <div className="flex flex-col gap-2 rounded-[14px] border border-dashed border-border-main p-3.5">
-                <p className="m-0 text-[13px] leading-[1.5] text-muted">Ключ Google Maps не налаштовано. Щоб переглянути наступні кроки без карти, створіть демо-поле (лише для перегляду, зберігається у вашому браузері).</p>
-                <Button variant="secondary" size="sm" className="w-full" disabled={saving} onClick={createDemoField}>Створити демо-поле (без карти)</Button>
+                <p className="m-0 text-[13px] leading-[1.5] text-muted">Карта тимчасово недоступна. Ви можете створити демонстраційне поле.</p>
+                <Button variant="secondary" size="sm" className="w-full" disabled={saving} onClick={createDemoField}>Створити демо-поле</Button>
               </div>
             )}
-            <Privacy />
           </>
         )}
 
@@ -386,7 +382,6 @@ export default function FieldStep({ onFieldReady, createOnly = false }) {
               <p className="m-0 mt-1 text-[14px] text-muted">{formatHa(previewField.areaHa)}{previewField.region ? ` · ${previewField.region}` : ''}</p>
             </div>
             {formError && <InfoNote tone="error">{formError}</InfoNote>}
-            <InfoNote tone="success">Межі поля вже збережені й не змінюються. Далі оберіть сезон та ділянки.</InfoNote>
             <Button className="h-[52px] w-full text-base" arrow disabled={saving} onClick={handleUseSavedField}>
               {saving ? 'Завантажуємо…' : 'Використати це поле'}
             </Button>
@@ -395,14 +390,5 @@ export default function FieldStep({ onFieldReady, createOnly = false }) {
         )}
       </div>
     </div>
-  );
-}
-
-function Privacy() {
-  return (
-    <p className="m-0 flex items-center gap-2 text-[13px] leading-[1.5] text-muted">
-      <IconShield size={16} className="text-brand-dark" />
-      Дані поля використовуються лише для цього розрахунку.
-    </p>
   );
 }

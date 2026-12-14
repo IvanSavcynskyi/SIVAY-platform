@@ -207,7 +207,7 @@ export default function Profile() {
   if (isLoading) {
     return (
       <main className="mx-auto w-full max-w-[1440px] px-4 py-12 md:px-8 xl:px-20">
-        <p className="m-0 text-[15px] text-muted">Перевіряємо авторизацію…</p>
+        <p className="m-0 text-[15px] text-muted">Завантаження…</p>
       </main>
     );
   }
@@ -305,9 +305,6 @@ export default function Profile() {
               </span>
               <div>
                 <h2 className="m-0 text-[20px] font-bold text-brand-text">Особисті дані</h2>
-                <p className="m-0 mt-1 text-[14px] text-muted">
-                  Основна інформація вашого облікового запису SIVAY.
-                </p>
               </div>
             </div>
             <button
@@ -434,9 +431,6 @@ export default function Profile() {
             </span>
             <div>
               <h2 className="m-0 text-[20px] font-bold text-brand-text">Безпека та пароль</h2>
-              <p className="m-0 mt-1 text-[14px] text-muted">
-                Оновлення пароля для захисту вашого акаунта.
-              </p>
             </div>
           </div>
 
@@ -445,8 +439,8 @@ export default function Profile() {
               <Icon name="info" size={18} className="mt-0.5 shrink-0 text-brand-dark" />
               <p className="m-0">
                 {user?.google_connected
-                  ? 'Ви авторизовані через Google без локального пароля. Зміна пароля недоступна — безпека акаунта забезпечується вашим Google-профілем.'
-                  : 'Для цього акаунта локальний пароль не встановлено, тому звичайна зміна пароля недоступна.'}
+                  ? 'Ви увійшли через Google. Керуйте паролем у налаштуваннях Google-акаунта.'
+                  : 'Для цього акаунта пароль не встановлено.'}
               </p>
             </div>
           ) : (
