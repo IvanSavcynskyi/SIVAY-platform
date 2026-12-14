@@ -32,11 +32,11 @@ export default function CropRankingList({ crops, selectedCropId, onSelect }) {
             Порівняння рекомендованих культур
           </h2>
           <p className="m-0 mt-1 text-[13.5px] text-muted">
-            Оберіть культуру, щоб переглянути детальний агрономічний та економічний розбір нижче.
+            Оберіть культуру для детального перегляду.
           </p>
         </div>
         <span className="text-[12.5px] font-semibold text-muted">
-          Показано {crops.length} з 5 макс.
+          Показано: {crops.length}
         </span>
       </div>
 

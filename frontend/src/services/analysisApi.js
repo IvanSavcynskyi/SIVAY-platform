@@ -525,7 +525,7 @@ export async function requestPlotRecommendations(plotId, recommendationRequest) 
   if (!response.ok) {
     throw fail(
       'RECOMMENDATIONS_FAILED',
-      response.message || `Не вдалося отримати рекомендації для ділянки #${plotId}.`
+      response.message || 'Помилка виконання аналізу.'
     );
   }
 
@@ -552,7 +552,7 @@ export async function listAnalyses({ fieldId = null, plotId = null, limit = 50, 
   if (!response.ok) {
     throw fail(
       'ANALYSES_LIST_FAILED',
-      response.message || 'Не вдалося завантажити список аналізів.'
+      response.message || 'Не вдалося завантажити дані.'
     );
   }
 
@@ -575,7 +575,7 @@ export async function getAnalysisMetadata(analysisId) {
   if (!response.ok) {
     throw fail(
       'ANALYSIS_NOT_FOUND',
-      response.message || `Не вдалося завантажити метадані аналізу #${analysisId}.`
+      response.message || 'Не вдалося завантажити дані.'
     );
   }
 
@@ -598,7 +598,7 @@ export async function getAnalysisDetail(analysisId) {
   if (!response.ok) {
     throw fail(
       'ANALYSIS_DETAIL_FAILED',
-      response.message || `Не вдалося завантажити деталі аналізу #${analysisId}.`
+      response.message || 'Не вдалося завантажити дані.'
     );
   }
 
@@ -682,8 +682,7 @@ export async function submitAnalysisRequest(input) {
         error: null,
       })),
       failedPlots: [],
-      message:
-        'Демо-режим: дані поля, ділянок, історії посівів та параметрів сезону підготовлено локально без запиту до сервера.',
+      message: 'Демонстраційні дані',
     };
     saveAnalysisResultsToSession(demoResult, {
       field: input?.field || null,
@@ -714,7 +713,7 @@ export async function submitAnalysisRequest(input) {
         recommendationId: data.recommendation_id ?? null,
         status: data.status || 'ok',
         response: data,
-        error: data.status === 'error' ? data.message || 'ML-сервіс повернув помилку.' : null,
+        error: data.status === 'error' ? data.message || 'Помилка виконання аналізу.' : null,
       };
     }
     return {
@@ -725,7 +724,7 @@ export async function submitAnalysisRequest(input) {
       recommendationId: null,
       status: 'error',
       response: null,
-      error: outcome.reason?.message || `Не вдалося виконати аналіз для ділянки ${plot.label}.`,
+      error: outcome.reason?.message || `Помилка виконання аналізу для ділянки ${plot.label}.`,
     };
   });
 
@@ -735,7 +734,7 @@ export async function submitAnalysisRequest(input) {
   if (successful.length === 0 && plotResults.every((r) => !r.response)) {
     throw fail(
       'RECOMMENDATIONS_FAILED',
-      failedPlots[0]?.error || 'Не вдалося отримати рекомендації від сервера.'
+      failedPlots[0]?.error || 'Помилка виконання аналізу.'
     );
   }
 

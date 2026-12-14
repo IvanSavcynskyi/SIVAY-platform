@@ -138,7 +138,7 @@ test('6. listFields and deleteField handle API success and errors', async () => 
       const deleted = await deleteField(10);
       assert.equal(deleted, true);
 
-      await assert.rejects(() => deleteField(999), /Server error|Не вдалося видалити поле/);
+      await assert.rejects(() => deleteField(999), /Помилка сервера\. Спробуйте пізніше\.|Не вдалося видалити поле/);
     }
   );
 });

@@ -11,7 +11,7 @@ function buildFallbackPlotResults(result) {
       recommendationId: result.response.recommendation_id ?? result.recommendation_id ?? null,
       status: result.response.status || result.status || 'ok',
       response: result.response,
-      error: result.response.status === 'error' ? result.response.message || 'ML-сервіс повернув помилку.' : null,
+      error: result.response.status === 'error' ? result.response.message || 'Помилка виконання аналізу.' : null,
     },
   ];
 }
@@ -28,8 +28,7 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null, analysis
       activePlot: null,
       failedPlots: [],
       data: normalizeAnalysis(null, null, {
-        errorMessage:
-          'Результати аналізу не знайдено в поточній сесії браузера. Запустіть новий аналіз або відкрийте демонстраційний приклад.',
+        errorMessage: 'Результати аналізу не знайдено.',
       }),
     };
   }
@@ -42,7 +41,7 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null, analysis
   const plotResults = rawPlotResults.map((pr, index) => {
     const hasResponse = Boolean(pr?.response);
     const modelError = pr?.response?.status === 'error';
-    const errorText = pr?.error || (modelError ? pr?.response?.message || 'ML-сервіс повернув помилку.' : null);
+    const errorText = pr?.error || (modelError ? pr?.response?.message || 'Помилка виконання аналізу.' : null);
     return {
       plotId: pr?.plotId ?? pr?.response?.plot_id ?? `plot_${index + 1}`,
       plotLabel: pr?.plotLabel || String(index + 1),
@@ -72,7 +71,7 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null, analysis
       activePlot: null,
       failedPlots: [],
       data: normalizeAnalysis(null, null, {
-        errorMessage: result.message || 'У відповіді сервера відсутні результати по ділянках.',
+        errorMessage: result.message || 'Результати аналізу відсутні.',
       }),
     };
   }
@@ -86,7 +85,7 @@ export function resolveSessionAnalysis(envelope, selectedPlotId = null, analysis
       failedPlots,
       data: normalizeAnalysis(null, null, {
         errorMessage:
-          activePlot.error || `Не вдалося отримати результати для ділянки ${activePlot.plotLabel}.`,
+          activePlot.error || `Помилка виконання аналізу для ділянки ${activePlot.plotLabel}.`,
         isDemoView: Boolean(result.isDemo),
       }),
     };

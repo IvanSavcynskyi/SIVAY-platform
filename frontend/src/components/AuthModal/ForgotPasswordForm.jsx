@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Button from '../Button/Button';
 import Icon from '../Icon/Icon';
-import { useNotice } from '../Notice/useNotice';
 import AuthField from './AuthField';
 import useAuthForm from './useAuthForm';
 import { requestPasswordReset } from './authApi';
@@ -10,7 +9,6 @@ import { validateEmail } from './validators';
 const VALIDATORS = { email: validateEmail };
 
 export default function ForgotPasswordForm({ onNavigate }) {
-  const { showNotice } = useNotice();
   const { values, errors, formError, setFormError, submitting, handleChange, handleSubmit } =
     useAuthForm({ email: '' }, VALIDATORS);
 
@@ -37,8 +35,7 @@ export default function ForgotPasswordForm({ onNavigate }) {
     const result = await requestPasswordReset(formValues);
 
     if (result.notConnected) {
-      showNotice('Відновлення пароля ще не реалізовано: лист не надсилається.');
-      setSentTo(formValues.email.trim());
+      setFormError(result.message || 'Відновлення пароля тимчасово недоступне.');
       return;
     }
 

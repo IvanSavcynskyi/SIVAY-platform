@@ -19,7 +19,7 @@ export default function ResultsHeader({ data }) {
     <header className="mb-6 flex flex-col gap-4">
       {isDemoView && (
         <InfoNote tone="info">
-          <strong>Демонстраційний перегляд.</strong> Відображено приклад структури відповіді моделі SIVAY. Реальні результати будуть доступні після підключення сервісу аналізу на бекенді.
+          <strong>Демонстраційні дані</strong>
         </InfoNote>
       )}
 

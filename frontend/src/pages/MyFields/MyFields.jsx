@@ -51,7 +51,7 @@ export default function MyFields() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err?.message || 'Не вдалося завантажити список полів.');
+          setError(err?.message || 'Не вдалося завантажити дані.');
         }
       })
       .finally(() => {
@@ -94,7 +94,7 @@ export default function MyFields() {
   if (isLoading) {
     return (
       <main className="mx-auto w-full max-w-[1440px] px-4 py-12 md:px-8 xl:px-20">
-        <p className="m-0 text-[15px] text-muted">Перевіряємо авторизацію…</p>
+        <p className="m-0 text-[15px] text-muted">Завантаження…</p>
       </main>
     );
   }
@@ -120,15 +120,9 @@ export default function MyFields() {
       <header className="mb-6 flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="m-0 text-[13px] font-bold tracking-[0.4px] text-brand-dark uppercase">
-              Земельний банк
-            </p>
-            <h1 className="m-0 mt-1 text-[32px] leading-[1.14] font-bold text-brand-text md:text-[42px]">
+            <h1 className="m-0 text-[32px] leading-[1.14] font-bold text-brand-text md:text-[42px]">
               Мої поля
             </h1>
-            <p className="m-0 mt-1.5 max-w-[700px] text-[15px] leading-[1.55] text-muted md:text-[17px]">
-              Керуйте збереженими полями, переглядайте межі та історію посівів або запускайте новий аналіз.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">

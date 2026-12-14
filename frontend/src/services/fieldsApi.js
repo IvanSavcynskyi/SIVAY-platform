@@ -93,7 +93,7 @@ export async function listFields() {
     if (result.status === 401 || result.status === 403) {
       return [];
     }
-    throw new Error(result.message || 'Не вдалося отримати список полів з сервера.');
+    throw new Error(result.message || 'Не вдалося завантажити дані.');
   }
 
   const rawList = Array.isArray(result.data) ? result.data : [];
@@ -134,7 +134,7 @@ export async function createField({ name, region, boundary, areaHa }) {
   });
 
   if (!fieldResult.ok) {
-    throw new Error(fieldResult.message || 'Не вдалося створити поле на сервері.');
+    throw new Error(fieldResult.message || 'Не вдалося зберегти поле.');
   }
 
   const fieldData = fieldResult.data;
@@ -150,7 +150,7 @@ export async function createField({ name, region, boundary, areaHa }) {
   });
 
   if (!plotResult.ok || !plotResult.data?.id) {
-    throw new Error(plotResult.message || 'Поле створено, але не вдалося створити початкову ділянку.');
+    throw new Error(plotResult.message || 'Не вдалося зберегти поле.');
   }
 
   return buildFieldWithSeasonPlots(fieldData, plotResult.data, boundary, areaHa);

@@ -64,7 +64,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
         if (!cancelled) {
           setDetailErrorsById((prev) => ({
             ...prev,
-            [key]: err?.message || 'Не вдалося завантажити деталі аналізу.',
+            [key]: err?.message || 'Не вдалося завантажити дані.',
           }));
         }
       });
@@ -154,7 +154,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
       <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14">
         <div className="flex flex-col gap-4 rounded-3xl border border-border-soft bg-white p-6">
           <h1 className="m-0 text-[26px] font-bold text-brand-text">
-            Аналіз {analysisId ? `#${analysisId}` : ''}
+            Результати аналізу
           </h1>
           <InfoNote tone="warning">
             {data.errorMessage}
@@ -164,7 +164,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
               Запустити новий аналіз
             </Button>
             <Button variant="secondary" size="sm" href="/analysis/results/demo">
-              Переглянути приклад результатів
+              Демонстраційні дані
             </Button>
           </div>
         </div>

@@ -84,7 +84,7 @@ export default function NewAnalysis() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setPreloadError(err?.message || 'Не вдалося завантажити вибране поле або у вас немає доступу.');
+          setPreloadError(err?.message || 'Не вдалося завантажити дані.');
         }
       })
       .finally(() => {
@@ -178,11 +178,7 @@ export default function NewAnalysis() {
   return (
     <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14">
       <header className="mb-6 flex flex-col gap-2 md:mb-7">
-        <p className="m-0 text-[13px] font-bold tracking-[0.4px] text-brand-dark uppercase">Новий розрахунок</p>
         <h1 className="m-0 text-[32px] leading-[1.14] font-bold text-brand-text md:text-[42px]">Новий аналіз</h1>
-        <p className="m-0 max-w-[720px] text-[15px] leading-[1.55] text-muted md:text-[17px]">
-          Оберіть поле, додайте культури сезону та розрахуйте найкращий варіант для господарства.
-        </p>
       </header>
 
       <div
@@ -191,7 +187,7 @@ export default function NewAnalysis() {
         inert={submitting ? '' : undefined}
       >
         {preloadingField && (
-          <InfoNote tone="info">Завантажуємо вибране поле та перевіряємо доступ…</InfoNote>
+          <InfoNote tone="info">Завантаження поля…</InfoNote>
         )}
         {preloadError && (
           <InfoNote tone="error">{preloadError}</InfoNote>
@@ -202,7 +198,7 @@ export default function NewAnalysis() {
           summary={
             field
               ? `${field.name} · ${formatHa(field.areaHa)}${field.region ? ` · ${field.region}` : ''}`
-              : 'Знайдіть населений пункт на карті — це лише переміщення до місця. Далі позначте межі свого поля.'
+              : 'Оберіть збережене поле або позначте межі на карті.'
           }
         >
           <ErrorBoundary title="Помилка при виборі поля" message="Не вдалося відобразити карту або вибір поля. Спробуйте оновити сторінку.">
@@ -226,7 +222,7 @@ export default function NewAnalysis() {
           summary={
             result
               ? `Обрано культур: ${selectedCrops.length}`
-              : 'Оберіть культури, які SIVAY порівняє для цього поля та сезону. Можна вибрати кілька.'
+              : 'Оберіть культури для порівняння.'
           }
         >
           <ErrorBoundary title="Помилка при виборі культур" message="Не вдалося завантажити перелік культур.">

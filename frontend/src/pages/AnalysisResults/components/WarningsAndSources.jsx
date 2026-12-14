@@ -32,7 +32,7 @@ export default function WarningsAndSources({ warnings, sources, meta, conditions
         <div className="grid gap-3 md:grid-cols-2">
           {issues.length > 0 && (
             <div className="rounded-2xl bg-surface-panel p-3.5 text-[13.5px]">
-              <div className="font-bold text-brand-text">Обмеження якості даних (issues)</div>
+              <div className="font-bold text-brand-text">Обмеження якості даних</div>
               <ul className="m-0 mt-1.5 list-disc pl-4 text-muted">
                 {issues.map((item, i) => (
                   <li key={i}>{item}</li>

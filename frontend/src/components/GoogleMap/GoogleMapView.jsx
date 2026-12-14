@@ -5,16 +5,16 @@ import { MapContext } from './mapContext';
 
 const PROBLEMS = {
   MISSING_KEY: {
-    title: 'Карту Google Maps не налаштовано',
-    text: 'Додайте VITE_GOOGLE_MAPS_API_KEY у файл .env.local і перезапустіть npm run dev. Покрокова інструкція — у README.',
+    title: 'Карта тимчасово недоступна',
+    text: 'Сервіс картографії наразі недоступний.',
   },
   AUTH_FAILED: {
-    title: 'Google відхилив ключ API',
-    text: 'Перевірте, що ключ дійсний, обмеження за referrer дозволяють поточну адресу, увімкнено Maps JavaScript API і Geocoding API та підключено білінг.',
+    title: 'Карта тимчасово недоступна',
+    text: 'Не вдалося завантажити карту. Спробуйте пізніше.',
   },
   LOAD_FAILED: {
-    title: 'Не вдалося завантажити Google Maps',
-    text: 'Перевірте інтернет-з’єднання та чи не блокує розширення браузера запити до maps.googleapis.com.',
+    title: 'Не вдалося завантажити карту',
+    text: 'Перевірте підключення до інтернету та спробуйте ще раз.',
   },
 };
 

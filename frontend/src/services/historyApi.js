@@ -58,7 +58,7 @@ export async function savePlotCropHistory({ plotId, year, cropId }) {
   });
 
   if (!result.ok) {
-    throw new Error(result.message || 'Не вдалося зберегти запис посіву на сервері.');
+    throw new Error(result.message || 'Не вдалося зберегти дані.');
   }
 
   return result.data;
@@ -113,7 +113,7 @@ export async function updatePlotCropHistory({ plotId, historyId, cropId, year })
   });
 
   if (!result.ok) {
-    throw new Error(result.message || 'Не вдалося оновити запис посіву на сервері.');
+    throw new Error(result.message || 'Не вдалося оновити дані.');
   }
 
   return result.data;
@@ -142,7 +142,7 @@ export async function deletePlotCropHistory({ plotId, historyId }) {
   });
 
   if (!result.ok) {
-    throw new Error(result.message || 'Не вдалося видалити запис посіву на сервері.');
+    throw new Error(result.message || 'Не вдалося видалити запис.');
   }
 
   return true;

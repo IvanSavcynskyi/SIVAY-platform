@@ -560,7 +560,7 @@ export default function Home() {
               </div>
               <figcaption className="flex items-center gap-1.5 border-t border-border-soft bg-surface-panel p-2 px-3 text-[11px] font-medium text-muted md:gap-2 md:p-3.5 md:px-[22px] md:text-[13px]">
                 <Icon name="info" size={14} className="shrink-0 md:h-[18px] md:w-[18px]" />
-                <span>Приклад для ілюстрації. Це не реальний прогноз.</span>
+                <span>Демонстраційні дані</span>
               </figcaption>
             </figure>
           </div>

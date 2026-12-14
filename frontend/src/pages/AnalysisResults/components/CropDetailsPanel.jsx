@@ -77,7 +77,7 @@ export default function CropDetailsPanel({ crop }) {
 
           {!crop.hasDetail ? (
             <InfoNote tone="info">
-              Розширена агрономічна декомпозиція (інтервал GAEZ, фактори персоналізації та перевірка окремих правил) для цього результату не передана. Доступне лише зведене пояснення вище.
+              Розширені агрономічні деталі для цього результату відсутні.
             </InfoNote>
           ) : (
             <>
@@ -163,9 +163,6 @@ export default function CropDetailsPanel({ crop }) {
                             <div className="text-[14px] font-medium text-brand-text">
                               {item.explanationUk}
                             </div>
-                            <div className="mt-0.5 text-[12px] text-muted">
-                              Правило: {item.ruleId}
-                            </div>
                           </div>
                           <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${badge.cls}`}>
                             {badge.label}
@@ -241,7 +238,7 @@ export default function CropDetailsPanel({ crop }) {
 
           {!econ.hasAny && (
             <InfoNote tone="info">
-              У відповіді моделі всі економічні показники для цієї культури мають значення «Дані відсутні» (`null`).
+              Економічні показники для цієї культури відсутні.
             </InfoNote>
           )}
         </div>
