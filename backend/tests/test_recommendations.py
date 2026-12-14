@@ -401,14 +401,42 @@ async def test_recommendations_plot_not_found(
 
 
 @pytest.mark.asyncio
+async def test_recommendations_timeout_retries_once_and_succeeds(
+    async_client: AsyncClient,
+    auth_headers: dict,
+):
+    """При першому таймауті виконується 1 повторний запит, і при успіху повертається 200."""
+    _, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise httpx.ReadTimeout("First attempt timed out", request=request)
+        return httpx.Response(200, json=SAMPLE_ML_RESPONSE)
+
+    _override_ml_client(handler)
+
+    response = await async_client.post(
+        f"/api/v1/plots/{plot_id}/recommendations",
+        json={"target_season": {"harvest_year": 2027, "include": ["spring"]}},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert attempts["count"] == 2
+
+
+@pytest.mark.asyncio
 async def test_recommendations_timeout_returns_504(
     async_client: AsyncClient,
     auth_headers: dict,
 ):
-    """Таймаут зовнішнього ML-сервісу мапиться у 504 Gateway Timeout."""
+    """Якщо обидві спроби падають по таймауту — повертається 504 Gateway Timeout."""
     _, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    attempts = {"count": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
         raise httpx.ReadTimeout("Timed out", request=request)
 
     _override_ml_client(handler)
@@ -419,6 +447,7 @@ async def test_recommendations_timeout_returns_504(
         headers=auth_headers,
     )
     assert response.status_code == 504
+    assert attempts["count"] == 2
 
 
 @pytest.mark.asyncio
@@ -447,10 +476,12 @@ async def test_recommendations_upstream_http_error_returns_502(
     async_client: AsyncClient,
     auth_headers: dict,
 ):
-    """HTTP 500/422 від ML-сервісу мапиться у 502 Bad Gateway із текстом помилки."""
+    """HTTP 500/422 від ML-сервісу не ретраїться і мапиться у 502 Bad Gateway."""
     _, plot_id = await _create_field_and_plot(async_client, auth_headers)
+    attempts = {"count": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
         return httpx.Response(422, json={"detail": [{"loc": ["body", "economics"], "msg": "Extra inputs are not permitted"}]})
 
     _override_ml_client(handler)
@@ -461,6 +492,7 @@ async def test_recommendations_upstream_http_error_returns_502(
         headers=auth_headers,
     )
     assert response.status_code == 502
+    assert attempts["count"] == 1
     assert "Extra inputs are not permitted" in response.json()["detail"]
 
 

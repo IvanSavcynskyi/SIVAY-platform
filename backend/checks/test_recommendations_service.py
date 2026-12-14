@@ -25,6 +25,7 @@ from app.schemas.recommendation import MLRecommendationResponse
 class RecommendationServiceTests(unittest.TestCase):
     def test_default_model_api_url_and_api_key(self):
         self.assertEqual(settings.MODEL_API_URL, "https://model.sivay.tech/v1")
+        self.assertEqual(settings.MODEL_API_TIMEOUT_SECONDS, 55.0)
         self.assertTrue(hasattr(settings, "SIVAY_API_KEY"))
 
     def test_geometry_to_geojson_supports_polygon_and_multipolygon(self):

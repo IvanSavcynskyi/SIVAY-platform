@@ -240,27 +240,43 @@ async def _request_ml_json(
             json=json_payload,
             params=query_params,
             headers=headers,
+            timeout=settings.MODEL_API_TIMEOUT_SECONDS,
         )
 
+    max_attempts = 2
     try:
-        if http_client is not None:
-            response = await _dispatch(http_client)
-        else:
-            async with httpx.AsyncClient(
-                timeout=settings.MODEL_API_TIMEOUT_SECONDS
-            ) as client:
-                response = await _dispatch(client)
+        response: httpx.Response | None = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if http_client is not None:
+                    response = await _dispatch(http_client)
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=settings.MODEL_API_TIMEOUT_SECONDS
+                    ) as client:
+                        response = await _dispatch(client)
+                break
+            except httpx.TimeoutException as exc:
+                if attempt < max_attempts:
+                    logger.warning(
+                        "Таймаут запиту до ML-сервісу (%s %s), спроба %s/%s. Повторюємо запит.",
+                        method,
+                        endpoint,
+                        attempt,
+                        max_attempts,
+                    )
+                    continue
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Перевищено час очікування відповіді від ML-сервісу рекомендацій",
+                ) from exc
 
+        assert response is not None
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError("ML-сервіс повернув не JSON-об'єкт")
         return data
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Перевищено час очікування відповіді від ML-сервісу рекомендацій",
-        ) from exc
     except httpx.HTTPStatusError as exc:
         response_text = exc.response.text
         logger.error(
