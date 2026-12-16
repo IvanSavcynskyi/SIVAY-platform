@@ -222,6 +222,15 @@ class MLRecommendationResponse(BaseModel):
             return [] if value is None else value
     
 
+class RecommendationAcceptedResponse(BaseModel):
+    """Відповідь 202 Accepted після запуску фонової задачі розрахунку рекомендацій."""
+
+    analysis_id: int
+    plot_id: int
+    field_id: int
+    status: str = "processing"
+
+
 class RecommendationResponse(MLRecommendationResponse):
     """Відформатована відповідь рекомендацій для фронтенду."""
 

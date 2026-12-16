@@ -1,4 +1,5 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Annotated
 
 import httpx
@@ -8,7 +9,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import AsyncSessionLocal, get_db
 from app.crud.crud_field import get_field
 from app.crud.crud_plot import get_plot
 from app.crud.user import get_user_by_id
@@ -72,3 +73,21 @@ async def get_ml_http_client() -> AsyncGenerator[httpx.AsyncClient, None]:
         timeout=settings.MODEL_API_TIMEOUT_SECONDS
     ) as client:
         yield client
+
+
+def get_bg_session_factory() -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
+    """Повертає фабрику сесій БД для фонових задач (можна перевизначити в тестах)."""
+    return AsyncSessionLocal
+
+
+def get_ml_client_factory() -> Callable[[], AbstractAsyncContextManager[httpx.AsyncClient]]:
+    """Повертає фабрику HTTP-клієнтів для фонових задач (можна перевизначити в тестах)."""
+
+    @asynccontextmanager
+    async def _factory() -> AsyncGenerator[httpx.AsyncClient, None]:
+        async with httpx.AsyncClient(
+            timeout=settings.MODEL_API_TIMEOUT_SECONDS
+        ) as client:
+            yield client
+
+    return _factory

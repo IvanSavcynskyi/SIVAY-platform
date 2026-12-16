@@ -26,7 +26,14 @@ export function resolveResultsRoute(nextResult) {
   return targetId != null ? `/analysis/results/${encodeURIComponent(targetId)}` : '/analysis/results';
 }
 
-export function createAnalysisRunner({ submitFn, onSubmittingChange, onResult, onError, onNavigate }) {
+export function createAnalysisRunner({
+  submitFn,
+  onSubmittingChange,
+  onProgress,
+  onResult,
+  onError,
+  onNavigate,
+}) {
   let inFlight = false;
 
   const isRunning = () => inFlight;
@@ -37,12 +44,13 @@ export function createAnalysisRunner({ submitFn, onSubmittingChange, onResult, o
     }
     inFlight = true;
     onSubmittingChange?.(true);
+    onProgress?.(null);
     onError?.('');
 
     const snapshot = snapshotAnalysisParams(params);
 
     try {
-      const nextResult = await submitFn(snapshot);
+      const nextResult = await submitFn(snapshot, { onProgress });
       onResult?.(nextResult);
       onNavigate?.(resolveResultsRoute(nextResult));
       return { started: true, ok: true, result: nextResult };
@@ -52,6 +60,7 @@ export function createAnalysisRunner({ submitFn, onSubmittingChange, onResult, o
       return { started: true, ok: false, error: message };
     } finally {
       inFlight = false;
+      onProgress?.(null);
       onSubmittingChange?.(false);
     }
   };

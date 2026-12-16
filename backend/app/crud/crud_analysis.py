@@ -37,6 +37,36 @@ async def create_analysis(
     return db_obj
 
 
+async def update_analysis_result(
+    db: AsyncSession,
+    *,
+    analysis_id: int,
+    status: str,
+    recommendation_id: str | None = None,
+    snapshot_id: str | None = None,
+    as_of_date: date | None = None,
+) -> Analysis | None:
+    """Оновлює статус та метадані аналізу після завершення фонової задачі."""
+    stmt = select(Analysis).where(Analysis.id == analysis_id)
+    result = await db.execute(stmt)
+    db_obj = result.scalars().first()
+    if not db_obj:
+        return None
+
+    db_obj.status = status
+    if recommendation_id is not None:
+        db_obj.recommendation_id = recommendation_id
+    if snapshot_id is not None:
+        db_obj.snapshot_id = snapshot_id
+    if as_of_date is not None:
+        db_obj.as_of_date = as_of_date
+
+    db.add(db_obj)
+    await db.commit()
+    await db.refresh(db_obj)
+    return db_obj
+
+
 async def get_analyses_by_user(
     db: AsyncSession,
     *,

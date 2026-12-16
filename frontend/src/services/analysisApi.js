@@ -3,6 +3,7 @@ import { makePlot } from '../pages/NewAnalysis/lib/plots.js';
 import { listCrops } from './cropsApi.js';
 import { getFieldPlotsHistory, savePlotCropHistory } from './historyApi.js';
 import { savePlotsLayoutBatch } from './plotsApi.js';
+import { analysisWsClient } from './wsClient.js';
 
 const STORAGE_KEY = 'sivay.analysis.v1';
 const RESULTS_STORAGE_KEY = 'sivay.analysis.results.v1';
@@ -509,7 +510,114 @@ export function prepareAnalysisPayload({
   };
 }
 
-export async function requestPlotRecommendations(plotId, recommendationRequest) {
+export async function waitForAnalysisCompletion(
+  analysisId,
+  {
+    onProgress,
+    wsClient = analysisWsClient,
+    pollIntervalMs = 2500,
+    timeoutMs = 150000,
+  } = {}
+) {
+  const targetId = Number(analysisId);
+  if (!isPositiveInt(targetId)) {
+    throw fail('INVALID_ANALYSIS', 'ID аналізу має бути коректним числовим ідентифікатором.');
+  }
+
+  wsClient?.connect?.();
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let pollTimer = null;
+    let timeoutTimer = null;
+    let unsubscribeWs = null;
+
+    const cleanup = () => {
+      if (pollTimer != null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (timeoutTimer != null) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = null;
+      }
+      if (typeof unsubscribeWs === 'function') {
+        unsubscribeWs();
+        unsubscribeWs = null;
+      }
+    };
+
+    const finishSuccess = (resultData) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(resultData);
+    };
+
+    const finishError = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    if (typeof wsClient?.subscribe === 'function') {
+      unsubscribeWs = wsClient.subscribe(async (event) => {
+        if (settled || Number(event?.analysis_id) !== targetId) return;
+
+        onProgress?.(event);
+
+        if (event.stage === 'completed') {
+          try {
+            const detail = event.result || (await getAnalysisDetail(targetId));
+            finishSuccess(detail);
+          } catch (err) {
+            finishError(err);
+          }
+        } else if (event.stage === 'failed' || event.status === 'failed') {
+          finishError(
+            fail('RECOMMENDATIONS_FAILED', event.error || event.message || 'Помилка виконання аналізу.')
+          );
+        }
+      });
+    }
+
+    const pollOnce = async () => {
+      if (settled) return;
+      try {
+        const meta = await getAnalysisMetadata(targetId);
+        if (settled || !meta) return;
+
+        if (meta.status === 'failed') {
+          finishError(fail('RECOMMENDATIONS_FAILED', 'Помилка виконання аналізу.'));
+          return;
+        }
+        if (meta.status && meta.status !== 'processing') {
+          const detail = await getAnalysisDetail(targetId);
+          finishSuccess(detail);
+        }
+      } catch {
+        // Ігноруємо тимчасові збої polling до таймауту
+      }
+    };
+
+    pollTimer = setInterval(pollOnce, pollIntervalMs);
+    if (!wsClient?.isConnected?.()) {
+      // Якщо сокет тимчасово недоступний, робимо перший polling-запит швидше
+      setTimeout(pollOnce, Math.min(pollIntervalMs, 800));
+    }
+
+    timeoutTimer = setTimeout(() => {
+      finishError(fail('RECOMMENDATIONS_TIMEOUT', 'Перевищено час очікування завершення аналізу.'));
+    }, timeoutMs);
+  });
+}
+
+export async function requestPlotRecommendations(
+  plotId,
+  recommendationRequest,
+  options = {}
+) {
   if (!isPositiveInt(plotId)) {
     throw fail('INVALID_PLOT', 'ID ділянки має бути коректним числовим ідентифікатором.');
   }
@@ -534,7 +642,20 @@ export async function requestPlotRecommendations(plotId, recommendationRequest) 
     );
   }
 
-  return response.data;
+  const data = response.data;
+  if (data?.status === 'processing' && isPositiveInt(data?.analysis_id)) {
+    options?.onProgress?.({
+      type: 'analysis_progress',
+      analysis_id: data.analysis_id,
+      plot_id: Number(plotId),
+      stage: 'queued',
+      status: 'processing',
+      message: 'Запит прийнято, запускаємо обробку...',
+    });
+    return waitForAnalysisCompletion(data.analysis_id, options);
+  }
+
+  return data;
 }
 
 export async function listAnalyses({ fieldId = null, plotId = null, limit = 50, offset = 0 } = {}) {
@@ -661,7 +782,7 @@ export function getLatestAnalysisResult(analysisId = null) {
   }
 }
 
-export async function submitAnalysisRequest(input) {
+export async function submitAnalysisRequest(input, options = {}) {
   let availableCrops = Array.isArray(input?.availableCrops) ? input.availableCrops : [];
   if (availableCrops.length === 0 && !input?.field?.isDemo) {
     availableCrops = await listCrops().catch(() => []);
@@ -702,7 +823,7 @@ export async function submitAnalysisRequest(input) {
 
   const settled = await Promise.allSettled(
     payload.targetPlots.map((plot) =>
-      requestPlotRecommendations(plot.id, payload.recommendationRequest)
+      requestPlotRecommendations(plot.id, payload.recommendationRequest, options)
     )
   );
 

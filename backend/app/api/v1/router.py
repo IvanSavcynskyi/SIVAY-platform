@@ -8,6 +8,7 @@ from app.api.v1.endpoints.market_products import router as market_products_route
 from app.api.v1.endpoints.plot_history import router as plot_history_router
 from app.api.v1.endpoints.plots import router as plots_router
 from app.api.v1.endpoints.recommendations import router as recommendations_router
+from app.api.v1.endpoints.ws import router as ws_router
 
 api_router = APIRouter()
 
@@ -19,3 +20,4 @@ api_router.include_router(recommendations_router, prefix="/plots/{plot_id}", tag
 api_router.include_router(analyses_router, prefix="/analyses", tags=["Analyses"])
 api_router.include_router(crops_router, prefix="/crops", tags=["Crops"])
 api_router.include_router(market_products_router, prefix="/market-products", tags=["Market Products"])
+api_router.include_router(ws_router, tags=["WebSocket"])

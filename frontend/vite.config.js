@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
           target: backendTarget,
           changeOrigin: true,
           secure: false,
+          ws: true,
           configure: (proxy) => {
             proxy.on('error', (err) => {
               console.error(`[Vite Proxy Error] Не вдалося з'єднатися з бекендом (${backendTarget}): ${err.message}`);

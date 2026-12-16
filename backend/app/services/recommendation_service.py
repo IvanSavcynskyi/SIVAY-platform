@@ -2,7 +2,8 @@ import asyncio
 import datetime
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 import httpx
@@ -13,9 +14,12 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.crud.crud_analysis import create_analysis
+from app.core.database import AsyncSessionLocal
+from app.core.ws_manager import ws_manager
+from app.crud.crud_analysis import create_analysis, update_analysis_result
 from app.crud.crud_field import get_field
 from app.crud.crud_market_product import get_latest_market_prices
+from app.crud.crud_plot import get_plot
 from app.crud.crud_plot_history import get_history_with_crops_by_plot_id
 from app.models.analysis import Analysis
 from app.models.plot import Plot
@@ -27,6 +31,7 @@ from app.schemas.recommendation import (
     MLHistoryGapItemSchema,
     MLRecommendationRequest,
     MLRecommendationResponse,
+    RecommendationAcceptedResponse,
     RecommendationEconomicsSchema,
     RecommendationRequest,
     RecommendationResponse,
@@ -34,8 +39,7 @@ from app.schemas.recommendation import (
 
 SUPPORTED_GEOMETRY_TYPES = {"Polygon", "MultiPolygon"}
 logger = logging.getLogger(__name__)
-
-logger = logging.getLogger(__name__)
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 # Точний мапінг 19 культур БД у коди каталогу ML-моделі
 UKRAINIAN_CROP_TO_ML_CODE: dict[str, str] = {
@@ -491,6 +495,203 @@ def _resolve_as_of_date(
     return fallback
 
 
+async def _emit_analysis_progress(
+    *,
+    user_id: int,
+    analysis_id: int,
+    plot_id: int,
+    field_id: int,
+    stage: str,
+    status_value: str,
+    message: str | None = None,
+    recommendation_id: str | None = None,
+    result: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "type": "analysis_progress",
+        "analysis_id": analysis_id,
+        "plot_id": plot_id,
+        "field_id": field_id,
+        "stage": stage,
+        "status": status_value,
+    }
+    if message is not None:
+        payload["message"] = message
+    if recommendation_id is not None:
+        payload["recommendation_id"] = recommendation_id
+    if result is not None:
+        payload["result"] = result
+    if error is not None:
+        payload["error"] = error
+    await ws_manager.send_personal_message(user_id, payload)
+
+
+async def run_plot_recommendations_task(
+    *,
+    analysis_id: int,
+    plot_id: int,
+    field_id: int,
+    user_id: int,
+    request_in: RecommendationRequest,
+    session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] = AsyncSessionLocal,
+    ml_client_factory: Callable[[], AbstractAsyncContextManager[httpx.AsyncClient]] | None = None,
+) -> None:
+    """Фонова задача розрахунку ML-рекомендацій із публікацією прогресу через WebSocket."""
+    try:
+        async with session_factory() as db:
+            await _emit_analysis_progress(
+                user_id=user_id,
+                analysis_id=analysis_id,
+                plot_id=plot_id,
+                field_id=field_id,
+                stage="fetching_prices",
+                status_value="processing",
+                message="Отримуємо історію ділянки та актуальні ринкові ціни...",
+            )
+
+            plot = await get_plot(db, plot_id=plot_id)
+            if not plot:
+                raise ValueError("Ділянку не знайдено")
+
+            history_records = await get_history_with_crops_by_plot_id(db, plot_id=plot_id)
+            field = await get_field(db, field_id=field_id)
+            market_prices = await get_latest_market_prices(
+                db, region=field.region if field else None
+            )
+
+            ml_request = build_ml_request(
+                plot=plot,
+                history_records=history_records,
+                request_in=request_in,
+                market_prices=market_prices,
+            )
+
+            await _emit_analysis_progress(
+                user_id=user_id,
+                analysis_id=analysis_id,
+                plot_id=plot_id,
+                field_id=field_id,
+                stage="running_ml",
+                status_value="processing",
+                message="Виконуємо ML-аналіз та підбір культур...",
+            )
+
+            if ml_client_factory is not None:
+                async with ml_client_factory() as client:
+                    ml_response = await call_ml_recommendations_api(
+                        ml_request, http_client=client
+                    )
+            else:
+                ml_response = await call_ml_recommendations_api(ml_request)
+
+            ml_response = apply_market_prices_fallback(ml_response, market_prices)
+
+            await update_analysis_result(
+                db,
+                analysis_id=analysis_id,
+                status=ml_response.status,
+                recommendation_id=ml_response.recommendation_id,
+                snapshot_id=ml_response.snapshot_id,
+                as_of_date=_resolve_as_of_date(
+                    ml_response.as_of_date, request_in.as_of_date
+                ),
+            )
+
+            result_payload = RecommendationResponse(
+                analysis_id=analysis_id,
+                plot_id=plot_id,
+                field_id=field_id,
+                **ml_response.model_dump(),
+            )
+            await _emit_analysis_progress(
+                user_id=user_id,
+                analysis_id=analysis_id,
+                plot_id=plot_id,
+                field_id=field_id,
+                stage="completed",
+                status_value=ml_response.status,
+                message="Аналіз успішно завершено.",
+                recommendation_id=ml_response.recommendation_id,
+                result=result_payload.model_dump(mode="json"),
+            )
+    except Exception as exc:
+        error_detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        logger.error(
+            "Помилка фонового аналізу analysis_id=%s plot_id=%s: %s",
+            analysis_id,
+            plot_id,
+            error_detail,
+        )
+        try:
+            async with session_factory() as err_db:
+                await update_analysis_result(
+                    err_db,
+                    analysis_id=analysis_id,
+                    status="failed",
+                )
+        except Exception as db_exc:
+            logger.error(
+                "Не вдалося оновити статус failed для analysis_id=%s: %s",
+                analysis_id,
+                db_exc,
+            )
+
+        await _emit_analysis_progress(
+            user_id=user_id,
+            analysis_id=analysis_id,
+            plot_id=plot_id,
+            field_id=field_id,
+            stage="failed",
+            status_value="failed",
+            error=str(error_detail),
+        )
+
+
+async def start_plot_recommendations_background(
+    db: AsyncSession,
+    *,
+    plot: Plot,
+    user_id: int,
+    request_in: RecommendationRequest,
+    session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] = AsyncSessionLocal,
+    ml_client_factory: Callable[[], AbstractAsyncContextManager[httpx.AsyncClient]] | None = None,
+) -> RecommendationAcceptedResponse:
+    """Створює запис аналізу зі статусом processing і запускає фонову задачу."""
+    analysis = await create_analysis(
+        db,
+        user_id=user_id,
+        field_id=plot.field_id,
+        plot_id=plot.id,
+        recommendation_id=None,
+        snapshot_id=None,
+        status="processing",
+        harvest_year=request_in.target_season.harvest_year,
+        as_of_date=request_in.as_of_date,
+    )
+
+    task = asyncio.create_task(
+        run_plot_recommendations_task(
+            analysis_id=analysis.id,
+            plot_id=plot.id,
+            field_id=plot.field_id,
+            user_id=user_id,
+            request_in=request_in,
+            session_factory=session_factory,
+            ml_client_factory=ml_client_factory,
+        )
+    )
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+    return RecommendationAcceptedResponse(
+        analysis_id=analysis.id,
+        plot_id=plot.id,
+        field_id=plot.field_id,
+        status="processing",
+    )
+
+
 async def get_plot_recommendations(
     db: AsyncSession,
     *,
@@ -499,7 +700,7 @@ async def get_plot_recommendations(
     request_in: RecommendationRequest,
     http_client: httpx.AsyncClient | None = None,
 ) -> RecommendationResponse:
-    """Отримує історію ділянки, ціни парсера, звертається до ML-моделі та зберігає запуск у БД."""
+    """Синхронний хелпер розрахунку рекомендацій (за потреби прямого виклику)."""
     history_records = await get_history_with_crops_by_plot_id(db, plot_id=plot.id)
     field = await get_field(db, field_id=plot.field_id)
     market_prices = await get_latest_market_prices(
@@ -551,6 +752,11 @@ async def get_analysis_detail(
     http_client: httpx.AsyncClient | None = None,
 ) -> AnalysisDetailResponse:
     """Завантажує рекомендацію та /analysis з ML-сервісу й збагачує цінами парсера."""
+    if analysis.status == "processing":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Аналіз ще виконується",
+        )
     if not analysis.recommendation_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

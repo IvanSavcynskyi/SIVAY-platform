@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/useAuth';
 import { useAuthModal } from '../../components/AuthModal/useAuthModal';
+import { useAnalysisWebSocket } from '../../hooks/useAnalysisWebSocket';
 import { getCropName } from '../../constants/crops';
 import { listCrops } from '../../services/cropsApi';
 import { getFieldWithPlots } from '../../services/fieldsApi';
@@ -46,12 +47,17 @@ export default function NewAnalysis() {
   const [management, setManagement] = useState({ inputLevel: 'high', irrigation: 'none' });
   const [targetPlotIds, setTargetPlotIds] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
   const [submitError, setSubmitError] = useState('');
+
+  useAnalysisWebSocket(isAuthenticated);
+
   const [runner] = useState(() =>
     createAnalysisRunner({
       submitFn: submitAnalysisRequest,
       onSubmittingChange: setSubmitting,
+      onProgress: setProgress,
       onResult: setResult,
       onError: setSubmitError,
       onNavigate: navigate,
@@ -274,7 +280,7 @@ export default function NewAnalysis() {
         </AccordionSection>
       </div>
 
-      <AnalysisLoadingModal open={submitting} />
+      <AnalysisLoadingModal open={submitting} progress={progress} />
     </main>
   );
 }
