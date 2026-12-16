@@ -1,16 +1,18 @@
 import Button from '../../../components/Button/Button';
 import { InfoNote } from '../../NewAnalysis/components/ui';
 
-export function LoadingState() {
+export function LoadingState({ isProcessing = false }) {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
       <div className="rounded-3xl border border-border-soft bg-white p-6">
         <p className="m-0 text-[15px] font-semibold text-brand-text">
-          Завантаження результатів аналізу…
+          {isProcessing ? 'Аналіз виконується' : 'Завантаження результатів аналізу…'}
         </p>
-        <p className="m-0 mt-1 text-[14px] text-muted">
-          Отримуємо оцінку придатності культур та доступні дані поля.
-        </p>
+        {!isProcessing && (
+          <p className="m-0 mt-1 text-[14px] text-muted">
+            Отримуємо оцінку придатності культур та доступні дані поля.
+          </p>
+        )}
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="h-64 animate-pulse rounded-3xl border border-border-soft bg-surface-alt" />

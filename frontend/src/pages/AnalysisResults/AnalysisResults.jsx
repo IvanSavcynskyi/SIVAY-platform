@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Button from '../../components/Button/Button';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
-import { getAnalysisDetail, getLatestAnalysisResult } from '../../services/analysisApi';
+import {
+  getAnalysisDetail,
+  getAnalysisMetadata,
+  getLatestAnalysisResult,
+  waitForAnalysisCompletion,
+} from '../../services/analysisApi';
 import { listCrops } from '../../services/cropsApi';
 import { formatHa } from '../../utils/format';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
@@ -25,6 +30,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const [selectedCropId, setSelectedCropId] = useState(null);
   const [detailsById, setDetailsById] = useState({});
   const [detailErrorsById, setDetailErrorsById] = useState({});
+  const [processingById, setProcessingById] = useState({});
   const [cropsList, setCropsList] = useState(null);
 
   useEffect(() => {
@@ -71,25 +77,67 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
     if (detailsById[key] || detailErrorsById[key]) return undefined;
 
     let cancelled = false;
-    getAnalysisDetail(targetDetailId)
-      .then((detail) => {
+
+    const loadDetail = async () => {
+      if (sessionResolved?.found) {
+        const detail = await getAnalysisDetail(targetDetailId);
         if (!cancelled && detail) {
           setDetailsById((prev) => ({ ...prev, [key]: detail }));
         }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setDetailErrorsById((prev) => ({
-            ...prev,
-            [key]: err?.message || 'Не вдалося завантажити дані.',
-          }));
+        return;
+      }
+
+      const meta = await getAnalysisMetadata(targetDetailId);
+      if (cancelled) return;
+
+      if (meta?.status === 'processing') {
+        setProcessingById((prev) => ({ ...prev, [key]: true }));
+        const detail = await waitForAnalysisCompletion(targetDetailId);
+        if (!cancelled && detail) {
+          setProcessingById((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+          setDetailsById((prev) => ({ ...prev, [key]: detail }));
         }
-      });
+        return;
+      }
+
+      if (meta?.status === 'failed') {
+        setDetailErrorsById((prev) => ({
+          ...prev,
+          [key]: 'Помилка виконання аналізу.',
+        }));
+        return;
+      }
+
+      const detail = await getAnalysisDetail(targetDetailId);
+      if (!cancelled && detail) {
+        setDetailsById((prev) => ({ ...prev, [key]: detail }));
+      }
+    };
+
+    loadDetail().catch((err) => {
+      if (!cancelled) {
+        setProcessingById((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        setDetailErrorsById((prev) => ({
+          ...prev,
+          [key]: err?.message || 'Не вдалося завантажити дані.',
+        }));
+      }
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [targetDetailId, detailsById, detailErrorsById]);
+  }, [targetDetailId, detailsById, detailErrorsById, sessionResolved?.found]);
 
   const resolved = useMemo(() => {
     if (mode === 'demo') {
@@ -189,6 +237,12 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
     );
   }
 
+  const isProcessing = Boolean(
+    isNumericAnalysisId &&
+      !sessionResolved?.found &&
+      processingById[String(Number(analysisId))]
+  );
+
   const activeCrop =
     data.crops.find((c) => c.cropId === selectedCropId) || data.crops[0] || null;
 
@@ -254,7 +308,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
         </div>
       )}
 
-      {data.state === 'loading' && <LoadingState />}
+      {data.state === 'loading' && <LoadingState isProcessing={isProcessing} />}
 
       {data.state === 'error' && (
         <ErrorState

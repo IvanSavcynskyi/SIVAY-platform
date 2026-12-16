@@ -30,9 +30,11 @@ export default function ResultsHeader({ data }) {
               <p className="m-0 text-[12px] font-bold tracking-[0.5px] text-brand-dark uppercase">
                 Результати аналізу
               </p>
-              <span className={`inline-flex items-center rounded-full border px-3 py-0.5 text-[12px] font-semibold ${badgeClass}`}>
-                {statusInfo.label}
-              </span>
+              {status !== 'limited' && (
+                <span className={`inline-flex items-center rounded-full border px-3 py-0.5 text-[12px] font-semibold ${badgeClass}`}>
+                  {statusInfo.label}
+                </span>
+              )}
             </div>
             <h1 className="m-0 mt-1.5 text-[28px] leading-[1.15] font-bold text-brand-text md:text-[36px]">
               {field?.name || 'Поле без назви'}

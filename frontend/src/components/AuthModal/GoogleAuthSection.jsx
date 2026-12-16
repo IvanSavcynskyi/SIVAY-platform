@@ -10,7 +10,10 @@ import {
 
 export default function GoogleAuthSection({ mode = 'signin', disabled = false, onSuccess }) {
   const { loginWithGoogle, linkGoogle } = useAuth();
+  const wrapperRef = useRef(null);
   const buttonContainerRef = useRef(null);
+  const googleIdRef = useRef(null);
+  const renderedWidthRef = useRef(0);
   const inFlightRef = useRef(false);
   const credentialHandlerRef = useRef(null);
 
@@ -71,31 +74,48 @@ export default function GoogleAuthSection({ mode = 'signin', disabled = false, o
     }
 
     let cancelled = false;
+    renderedWidthRef.current = 0;
+
+    const renderGoogleButton = (googleId) => {
+      const container = buttonContainerRef.current;
+      const wrapper = wrapperRef.current;
+      if (!googleId || !container) return;
+
+      const availableWidth = Math.floor(wrapper?.clientWidth || container.clientWidth || 0);
+      const targetWidth = availableWidth > 0 ? Math.min(Math.max(availableWidth, 200), 400) : 280;
+
+      if (
+        renderedWidthRef.current > 0 &&
+        Math.abs(renderedWidthRef.current - targetWidth) < 2 &&
+        container.childElementCount > 0
+      ) {
+        return;
+      }
+
+      renderedWidthRef.current = targetWidth;
+      container.innerHTML = '';
+      googleId.renderButton(container, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: mode === 'signup' ? 'signup_with' : 'signin_with',
+        shape: 'pill',
+        locale: 'uk',
+        width: targetWidth,
+      });
+    };
 
     loadGoogleIdentityServices()
       .then((googleId) => {
         if (cancelled) return;
 
+        googleIdRef.current = googleId;
         googleId.initialize({
           client_id: GOOGLE_CLIENT_ID,
           callback: (response) => credentialHandlerRef.current?.(response),
         });
 
-        const container = buttonContainerRef.current;
-        if (container) {
-          container.innerHTML = '';
-          const containerWidth = Math.min(Math.max(container.offsetWidth || 380, 220), 400);
-          googleId.renderButton(container, {
-            type: 'standard',
-            theme: 'outline',
-            size: 'large',
-            text: mode === 'signup' ? 'signup_with' : 'signin_with',
-            shape: 'pill',
-            locale: 'uk',
-            width: containerWidth,
-          });
-        }
-
+        renderGoogleButton(googleId);
         setGisStatus('ready');
       })
       .catch(() => {
@@ -104,8 +124,19 @@ export default function GoogleAuthSection({ mode = 'signin', disabled = false, o
         }
       });
 
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && wrapperRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        if (!cancelled && googleIdRef.current) {
+          renderGoogleButton(googleIdRef.current);
+        }
+      });
+      resizeObserver.observe(wrapperRef.current);
+    }
+
     return () => {
       cancelled = true;
+      resizeObserver?.disconnect();
     };
   }, [mode]);
 
@@ -164,13 +195,16 @@ export default function GoogleAuthSection({ mode = 'signin', disabled = false, o
 
   return (
     <>
-      <div className="flex flex-col gap-2.5">
+      <div className="flex min-w-0 flex-col gap-2.5">
         {gisStatus === 'error' ? (
           <p className="m-0 rounded-xl border border-border-soft bg-[#f7fbf8] px-3.5 py-2.5 text-center text-[13px] leading-[1.4] text-muted">
             Вхід через Google тимчасово недоступний. Використовуйте email та пароль.
           </p>
         ) : (
-          <div className="relative flex min-h-[44px] w-full items-center justify-center">
+          <div
+            ref={wrapperRef}
+            className="relative flex min-h-[44px] w-full max-w-full items-center justify-center overflow-hidden"
+          >
             {gisStatus === 'loading' && (
               <div className="flex h-[44px] w-full items-center justify-center rounded-full border border-border-main bg-[#f7fbf8] text-sm font-medium text-muted">
                 Завантаження Google-входу…
@@ -178,7 +212,7 @@ export default function GoogleAuthSection({ mode = 'signin', disabled = false, o
             )}
             <div
               ref={buttonContainerRef}
-              className={`flex w-full justify-center ${
+              className={`flex w-full max-w-full items-center justify-center overflow-hidden ${
                 gisStatus !== 'ready' ? 'hidden' : ''
               } ${submitting || disabled ? 'pointer-events-none opacity-60' : ''}`}
             />

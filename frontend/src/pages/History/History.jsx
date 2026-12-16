@@ -4,7 +4,7 @@ import Button from '../../components/Button/Button';
 import Icon from '../../components/Icon/Icon';
 import { useAuthModal } from '../../components/AuthModal/useAuthModal';
 import { useAuth } from '../../context/useAuth';
-import { getAnalysisMetadata, listAnalyses } from '../../services/analysisApi';
+import { listAnalyses } from '../../services/analysisApi';
 import { listFields } from '../../services/fieldsApi';
 import { formatDateUk, MISSING_LABEL } from '../AnalysisResults/lib/normalizeAnalysis';
 import { InfoNote } from '../NewAnalysis/components/ui';
@@ -36,11 +36,6 @@ export default function History() {
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [expandedId, setExpandedId] = useState(null);
-  const [metadataById, setMetadataById] = useState({});
-  const [metadataLoadingId, setMetadataLoadingId] = useState(null);
-  const [metadataErrorById, setMetadataErrorById] = useState({});
-
   const reload = useCallback(() => {
     setLoading(true);
     setError('');
@@ -71,8 +66,6 @@ export default function History() {
       return undefined;
     }
     let cancelled = false;
-    setLoading(true);
-    setError('');
 
     listAnalyses({
       fieldId: selectedFieldId ? Number(selectedFieldId) : null,
@@ -128,36 +121,10 @@ export default function History() {
   }, [selectedFieldId, fieldOptions]);
 
   const handleFieldFilterChange = (event) => {
+    setLoading(true);
+    setError('');
     setSelectedFieldId(event.target.value);
     setPage(0);
-    setExpandedId(null);
-  };
-
-  const handleToggleMetadata = async (analysisId) => {
-    const key = String(analysisId);
-    if (expandedId === key) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(key);
-
-    if (metadataById[key] || metadataLoadingId === key) {
-      return;
-    }
-
-    setMetadataLoadingId(key);
-    setMetadataErrorById((prev) => ({ ...prev, [key]: '' }));
-    try {
-      const meta = await getAnalysisMetadata(analysisId);
-      setMetadataById((prev) => ({ ...prev, [key]: meta }));
-    } catch (err) {
-      setMetadataErrorById((prev) => ({
-        ...prev,
-        [key]: err?.message || 'Не вдалося завантажити метадані аналізу.',
-      }));
-    } finally {
-      setMetadataLoadingId((prev) => (prev === key ? null : prev));
-    }
   };
 
   if (isLoading) {
@@ -310,6 +277,8 @@ export default function History() {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
+                  setLoading(true);
+                  setError('');
                   setSelectedFieldId('');
                   setPage(0);
                 }}
@@ -332,11 +301,6 @@ export default function History() {
               const statusInfo = getAnalysisStatusMeta(item.status);
               const badgeClass = STATUS_BADGE_CLASSES[statusInfo.tone] || STATUS_BADGE_CLASSES.neutral;
               const fieldName = resolveFieldName(item, fieldsById);
-              const key = String(item.id);
-              const isExpanded = expandedId === key;
-              const detailedMeta = metadataById[key];
-              const metaError = metadataErrorById[key];
-              const isMetaLoading = metadataLoadingId === key;
 
               return (
                 <article
@@ -364,9 +328,11 @@ export default function History() {
                           </h2>
                         )}
                       </div>
-                      <span className={`inline-flex shrink-0 items-center rounded-full border px-3 py-0.5 text-[12px] font-semibold ${badgeClass}`}>
-                        {statusInfo.label}
-                      </span>
+                      {item.status !== 'limited' && (
+                        <span className={`inline-flex shrink-0 items-center rounded-full border px-3 py-0.5 text-[12px] font-semibold ${badgeClass}`}>
+                          {statusInfo.label}
+                        </span>
+                      )}
                     </div>
 
                     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-surface-panel p-3.5">
@@ -407,50 +373,12 @@ export default function History() {
                         </dd>
                       </div>
                     </dl>
-
-                    {isExpanded && (
-                      <div className="mt-3 rounded-2xl border border-border-soft bg-[#f8fbf9] p-3.5 text-[12.5px]">
-                        {isMetaLoading ? (
-                          <p className="m-0 text-muted">Завантаження метаданих…</p>
-                        ) : metaError ? (
-                          <p className="m-0 text-danger">{metaError}</p>
-                        ) : detailedMeta ? (
-                          <dl className="m-0 grid grid-cols-1 gap-1.5">
-                            <div className="flex justify-between gap-2">
-                              <dt className="text-muted">ID рекомендації:</dt>
-                              <dd className="m-0 truncate font-semibold text-brand-text" title={detailedMeta.recommendation_id || undefined}>
-                                {detailedMeta.recommendation_id || MISSING_LABEL}
-                              </dd>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <dt className="text-muted">ID знімка:</dt>
-                              <dd className="m-0 truncate font-semibold text-brand-text" title={detailedMeta.snapshot_id || undefined}>
-                                {detailedMeta.snapshot_id || MISSING_LABEL}
-                              </dd>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <dt className="text-muted">ID поля / ділянки:</dt>
-                              <dd className="m-0 font-semibold text-brand-text">
-                                {detailedMeta.field_id} / {detailedMeta.plot_id ?? '—'}
-                              </dd>
-                            </div>
-                          </dl>
-                        ) : null}
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <Button size="sm" href={`/analysis/results/${item.id}`}>
                       Переглянути результати
                     </Button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleMetadata(item.id)}
-                      className="cursor-pointer rounded-xl bg-transparent px-2.5 py-2 text-[13px] font-semibold text-brand-dark hover:bg-brand-tint"
-                    >
-                      {isExpanded ? 'Сховати деталі' : 'Деталі запису'}
-                    </button>
                   </div>
                 </article>
               );
@@ -465,7 +393,11 @@ export default function History() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  setPage((p) => Math.max(0, p - 1));
+                }}
                 disabled={page === 0 || loading}
               >
                 Попередня
@@ -476,7 +408,11 @@ export default function History() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  setPage((p) => p + 1);
+                }}
                 disabled={!hasNextPage || loading}
               >
                 Наступна

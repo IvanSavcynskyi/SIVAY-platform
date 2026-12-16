@@ -404,9 +404,11 @@ export default function FieldDetails({ fieldId }) {
                       <span className="text-[15px] font-bold text-brand-text">
                         Аналіз #{analysis.id}
                       </span>
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${badgeClass}`}>
-                        {statusInfo.label}
-                      </span>
+                      {analysis.status !== 'limited' && (
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${badgeClass}`}>
+                          {statusInfo.label}
+                        </span>
+                      )}
                     </div>
                     <p className="m-0 mt-1 text-[13px] text-muted">
                       {formatDateTimeUk(analysis.created_at)} · Урожай {analysis.harvest_year}
