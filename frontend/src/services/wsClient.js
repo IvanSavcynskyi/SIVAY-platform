@@ -9,7 +9,7 @@ export function buildWebSocketUrl(token, { locationObj, apiUrl } = {}) {
     ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || '');
   const trimmedApiUrl = String(envApiUrl || '').trim().replace(/\/+$/, '');
 
-  let baseUrl = '';
+  let baseUrl;
   if (trimmedApiUrl) {
     baseUrl = trimmedApiUrl.replace(/^http(s?):\/\//i, (_, s) => (s ? 'wss://' : 'ws://'));
   } else {
