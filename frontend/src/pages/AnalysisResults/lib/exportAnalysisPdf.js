@@ -1,4 +1,4 @@
-import { toPng } from 'html-to-image';
+import { getFontEmbedCSS, toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { GOOGLE_MAPS_KEY } from '../../../components/GoogleMap/loadGoogleMaps';
 
@@ -6,15 +6,20 @@ const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 const MARGIN_MM = 10;
 const BLOCK_GAP_MM = 4;
+const MAP_FETCH_TIMEOUT_MS = 4000;
+const FONT_EMBED_TIMEOUT_MS = 2500;
 
 /**
  * Завантажує супутниковий знімок поля через Google Static Maps API у вигляді Data URL.
- * Повертає null, якщо ключ не налаштовано або Static Maps API недоступний.
+ * Повертає null, якщо ключ не налаштовано, таймаут або Static Maps API недоступний.
  */
 export async function fetchStaticMapDataUrl(path) {
   if (!GOOGLE_MAPS_KEY || !Array.isArray(path) || path.length < 3) {
     return null;
   }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), MAP_FETCH_TIMEOUT_MS) : null;
 
   try {
     const valid = path.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
@@ -30,7 +35,7 @@ export async function fetchStaticMapDataUrl(path) {
       `&path=${encodeURIComponent(`fillcolor:0x19c46338|color:0x19c463ff|weight:3|${closed}`)}` +
       `&key=${encodeURIComponent(GOOGLE_MAPS_KEY)}`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
     if (!response.ok) return null;
 
     const blob = await response.blob();
@@ -42,6 +47,8 @@ export async function fetchStaticMapDataUrl(path) {
     });
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -59,6 +66,17 @@ function shouldIncludeNode(node) {
   if (node.hasAttribute('data-pdf-ignore')) return false;
   if (node.classList.contains('print:hidden')) return false;
   return true;
+}
+
+async function resolveFontEmbedCSS(container) {
+  try {
+    return await Promise.race([
+      getFontEmbedCSS(container),
+      new Promise((resolve) => setTimeout(() => resolve(''), FONT_EMBED_TIMEOUT_MS)),
+    ]);
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -83,17 +101,21 @@ export async function exportAnalysisToPdf(container, filename = 'SIVAY-analysis.
     (el) => el instanceof HTMLElement && el.offsetHeight > 0 && shouldIncludeNode(el)
   );
 
+  // Вбудовуємо шрифти один раз для всього контейнера, а не на кожному блоці окремо
+  const fontEmbedCSS = await resolveFontEmbedCSS(container);
+  const renderOptions = {
+    pixelRatio: 1.5,
+    quality: 0.92,
+    backgroundColor: '#ffffff',
+    filter: shouldIncludeNode,
+    ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }),
+  };
+
   let cursorY = MARGIN_MM;
   let hasContent = false;
 
   for (const block of blocks) {
-    const dataUrl = await toPng(block, {
-      pixelRatio: 2,
-      backgroundColor: '#ffffff',
-      cacheBust: true,
-      filter: shouldIncludeNode,
-    });
-
+    const dataUrl = await toJpeg(block, renderOptions);
     const img = await loadImage(dataUrl);
     const imgWidthMm = contentWidth;
     const imgHeightMm = (img.height * imgWidthMm) / img.width;
@@ -103,7 +125,7 @@ export async function exportAnalysisToPdf(container, filename = 'SIVAY-analysis.
         pdf.addPage();
         cursorY = MARGIN_MM;
       }
-      pdf.addImage(dataUrl, 'PNG', MARGIN_MM, cursorY, imgWidthMm, imgHeightMm);
+      pdf.addImage(dataUrl, 'JPEG', MARGIN_MM, cursorY, imgWidthMm, imgHeightMm);
       cursorY += imgHeightMm + BLOCK_GAP_MM;
       hasContent = true;
       continue;
@@ -139,7 +161,7 @@ export async function exportAnalysisToPdf(container, filename = 'SIVAY-analysis.
         currentSlicePx
       );
 
-      const sliceDataUrl = sliceCanvas.toDataURL('image/png');
+      const sliceDataUrl = sliceCanvas.toDataURL('image/jpeg', 0.92);
       const sliceHeightMm = currentSlicePx / pxPerMm;
 
       if (offsetPx > 0) {
@@ -147,7 +169,7 @@ export async function exportAnalysisToPdf(container, filename = 'SIVAY-analysis.
         cursorY = MARGIN_MM;
       }
 
-      pdf.addImage(sliceDataUrl, 'PNG', MARGIN_MM, cursorY, imgWidthMm, sliceHeightMm);
+      pdf.addImage(sliceDataUrl, 'JPEG', MARGIN_MM, cursorY, imgWidthMm, sliceHeightMm);
       cursorY += sliceHeightMm + BLOCK_GAP_MM;
       offsetPx += currentSlicePx;
       hasContent = true;
