@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../../components/Button/Button';
 import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary';
 import {
@@ -11,6 +11,7 @@ import { listCrops } from '../../services/cropsApi';
 import { formatHa } from '../../utils/format';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import { DEMO_SCENARIOS, getDemoScenario } from './lib/demoResults';
+import { exportAnalysisToPdf } from './lib/exportAnalysisPdf';
 import { normalizeAnalysis } from './lib/normalizeAnalysis';
 import { resolveSessionAnalysis } from './lib/sessionResults';
 import CropDetailsPanel from './components/CropDetailsPanel';
@@ -32,6 +33,9 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const [detailErrorsById, setDetailErrorsById] = useState({});
   const [processingById, setProcessingById] = useState({});
   const [cropsList, setCropsList] = useState(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const pdfContainerRef = useRef(null);
 
   useEffect(() => {
     if (mode === 'demo') return undefined;
@@ -246,19 +250,22 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const activeCrop =
     data.crops.find((c) => c.cropId === selectedCropId) || data.crops[0] || null;
 
-  const handleExportPdf = () => {
-    if (typeof window === 'undefined' || typeof window.print !== 'function') return;
-    const prevTitle = document.title;
-    const fieldName = data.field?.name || 'Аналіз';
-    const yearSuffix = data.meta?.harvestYear ? ` (${data.meta.harvestYear})` : '';
-    document.title = `SIVAY — ${fieldName}${yearSuffix}`;
-    const restoreTitle = () => {
-      document.title = prevTitle;
-      window.removeEventListener('afterprint', restoreTitle);
-    };
-    window.addEventListener('afterprint', restoreTitle);
-    window.print();
-    setTimeout(restoreTitle, 1000);
+  const handleExportPdf = async () => {
+    if (exportingPdf || !pdfContainerRef.current) return;
+    setExportingPdf(true);
+    setExportError('');
+    try {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+      const rawFieldName = (data.field?.name || 'Аналіз').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+      const yearSuffix = data.meta?.harvestYear ? ` (${data.meta.harvestYear})` : '';
+      await exportAnalysisToPdf(pdfContainerRef.current, `SIVAY — ${rawFieldName}${yearSuffix}.pdf`);
+    } catch {
+      setExportError('Не вдалося сформувати PDF. Спробуйте ще раз.');
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   return (
@@ -333,8 +340,14 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
       )}
 
       {data.state === 'ready' && (
-        <div className="flex flex-col gap-5">
-          <ResultsHeader data={data} onExportPdf={handleExportPdf} />
+        <div ref={pdfContainerRef} className="flex flex-col gap-5">
+          <ResultsHeader data={data} onExportPdf={handleExportPdf} exportingPdf={exportingPdf} />
+
+          {exportError && (
+            <div data-pdf-ignore="true">
+              <InfoNote tone="error">{exportError}</InfoNote>
+            </div>
+          )}
 
           {data.status === 'limited' && (
             <InfoNote tone="info">
@@ -354,7 +367,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
                   title="Помилка відображення карти"
                   message="Не вдалося відобразити карту поля."
                 >
-                  <FieldSummaryMap field={data.field} />
+                  <FieldSummaryMap field={data.field} isPdfExport={exportingPdf} />
                 </ErrorBoundary>
               </div>
 
@@ -371,6 +384,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
                 ranking={data.ranking}
                 selectedCropId={activeCrop?.cropId}
                 onSelect={setSelectedCropId}
+                forceTable={exportingPdf}
               />
 
               <CropDetailsPanel crop={activeCrop} ranking={data.ranking} />

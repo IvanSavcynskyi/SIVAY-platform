@@ -18,29 +18,16 @@ export function ProfitBadge({ crop }) {
   );
 }
 
-/** Позначки про якість економіки: немає ціни, маржа з довідкових даних. */
-export function EconomicsFlags({ crop }) {
-  const flags = [];
-  // Якщо модель уже пояснила це в economics_notes_uk, дублювати підпис не потрібно.
-  if (crop.missingPrice && !crop.economicsNotes?.includes('Немає ринкової ціни')) flags.push('Немає ціни');
-  if (crop.economicsPreliminary) flags.push('Маржа орієнтовна (довідкові дані)');
-  if (flags.length === 0) return null;
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      {flags.map((flag) => (
-        <span
-          key={flag}
-          className="inline-flex rounded-full border border-[#f5d782] bg-sun px-2.5 py-0.5 text-[12px] font-semibold text-[#7c5800]"
-        >
-          {flag}
-        </span>
-      ))}
-    </span>
-  );
+/** Позначки про якість економіки прибрано з бейджів — текст виводиться у EconomicsNotes. */
+export function EconomicsFlags() {
+  return null;
 }
 
-/** Причини, чому економіка неповна (economics_notes_uk з моделі). */
+/** Причини, чому економіка неповна (текст із попередніх жовтих бейджів). */
 export function EconomicsNotes({ crop }) {
-  if (!crop.economicsNotes?.length) return null;
-  return <span className="text-[12.5px] text-muted">{crop.economicsNotes.join(' · ')}</span>;
+  const notes = [];
+  if (crop?.missingPrice) notes.push('Немає ціни');
+  if (crop?.economicsPreliminary) notes.push('Маржа орієнтовна (довідкові дані)');
+  if (notes.length === 0) return null;
+  return <span className="text-[12.5px] text-muted">{notes.join(' · ')}</span>;
 }
