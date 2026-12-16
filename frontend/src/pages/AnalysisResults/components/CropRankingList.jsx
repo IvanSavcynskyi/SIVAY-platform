@@ -47,8 +47,8 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
 
   const modern = Boolean(ranking?.isModern);
   const total = ranking?.rankTotal ?? crops.length;
-  const shown = visibleCrops(crops, { showAll });
-  const canExpand = crops.length > TOP_N;
+  const shown = visibleCrops(crops, { showAll: showAll || forceTable });
+  const canExpand = !forceTable && crops.length > TOP_N;
 
   return (
     <section

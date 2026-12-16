@@ -1,10 +1,49 @@
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { GOOGLE_MAPS_KEY } from '../../../components/GoogleMap/loadGoogleMaps';
 
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 const MARGIN_MM = 10;
 const BLOCK_GAP_MM = 4;
+
+/**
+ * Завантажує супутниковий знімок поля через Google Static Maps API у вигляді Data URL.
+ * Повертає null, якщо ключ не налаштовано або Static Maps API недоступний.
+ */
+export async function fetchStaticMapDataUrl(path) {
+  if (!GOOGLE_MAPS_KEY || !Array.isArray(path) || path.length < 3) {
+    return null;
+  }
+
+  try {
+    const valid = path.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    if (valid.length < 3) return null;
+
+    const closed = [...valid, valid[0]]
+      .map((p) => `${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`)
+      .join('|');
+
+    const url =
+      `https://maps.googleapis.com/maps/api/staticmap` +
+      `?size=640x420&scale=2&maptype=satellite` +
+      `&path=${encodeURIComponent(`fillcolor:0x19c46338|color:0x19c463ff|weight:3|${closed}`)}` +
+      `&key=${encodeURIComponent(GOOGLE_MAPS_KEY)}`;
+
+    const response = await fetch(url);
+    if (!response.ok) return null;
+
+    const blob = await response.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
 
 function loadImage(dataUrl) {
   return new Promise((resolve, reject) => {
