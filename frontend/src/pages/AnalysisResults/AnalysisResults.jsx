@@ -246,10 +246,25 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const activeCrop =
     data.crops.find((c) => c.cropId === selectedCropId) || data.crops[0] || null;
 
+  const handleExportPdf = () => {
+    if (typeof window === 'undefined' || typeof window.print !== 'function') return;
+    const prevTitle = document.title;
+    const fieldName = data.field?.name || 'Аналіз';
+    const yearSuffix = data.meta?.harvestYear ? ` (${data.meta.harvestYear})` : '';
+    document.title = `SIVAY — ${fieldName}${yearSuffix}`;
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
+    window.print();
+    setTimeout(restoreTitle, 1000);
+  };
+
   return (
-    <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14">
+    <main className="mx-auto w-full max-w-[1440px] px-4 pt-6 pb-12 md:px-8 md:pt-9 xl:px-20 xl:pt-[42px] xl:pb-14 print:max-w-none print:px-0 print:py-0">
       {mode === 'demo' && (
-        <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border-soft bg-surface-panel p-3">
+        <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border-soft bg-surface-panel p-3 print:hidden">
           <span className="mr-1 text-[12px] font-bold tracking-[0.4px] text-muted uppercase">
             Демо-сценарій:
           </span>
@@ -271,7 +286,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
 
       {mode !== 'demo' && plotResults.length > 1 && (
         <div
-          className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border-soft bg-surface-panel p-3"
+          className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border-soft bg-surface-panel p-3 print:hidden"
           role="region"
           aria-label="Перемикання між ділянками"
         >
@@ -319,7 +334,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
 
       {data.state === 'ready' && (
         <div className="flex flex-col gap-5">
-          <ResultsHeader data={data} />
+          <ResultsHeader data={data} onExportPdf={handleExportPdf} />
 
           {data.status === 'limited' && (
             <InfoNote tone="info">

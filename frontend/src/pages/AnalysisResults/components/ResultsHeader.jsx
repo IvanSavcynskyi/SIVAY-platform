@@ -1,3 +1,4 @@
+import { IconDownload } from '../../../components/AnalysisIcons/AnalysisIcons';
 import Button from '../../../components/Button/Button';
 import { InfoNote } from '../../NewAnalysis/components/ui';
 import { formatHa } from '../../../utils/format';
@@ -10,7 +11,7 @@ const TONE_CLASSES = {
   error: 'border-[#f3c9c5] bg-danger-soft text-danger',
 };
 
-export default function ResultsHeader({ data }) {
+export default function ResultsHeader({ data, onExportPdf }) {
   const { field, meta, status, isDemoView } = data;
   const statusInfo = STATUS_META[status] || STATUS_META.ok;
   const badgeClass = TONE_CLASSES[statusInfo.tone] || TONE_CLASSES.neutral;
@@ -41,7 +42,15 @@ export default function ResultsHeader({ data }) {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 print:hidden">
+            {onExportPdf && (
+              <Button variant="secondary" size="sm" onClick={onExportPdf}>
+                <span className="inline-flex items-center gap-1.5">
+                  <IconDownload size={16} />
+                  <span>Зберегти PDF</span>
+                </span>
+              </Button>
+            )}
             <Button variant="secondary" size="sm" href="/analysis/new">
               Новий аналіз
             </Button>

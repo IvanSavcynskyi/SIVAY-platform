@@ -395,6 +395,29 @@ test('5c. createSeason: persists empty season (single & copy) on server via batc
   const withCopy = await createSeason(withSingle, { mode: 'copy', year: CURRENT_YEAR - 2 });
   assert.equal(withCopy.seasons[CURRENT_YEAR - 2].plots[0].id, 1000);
   assert.equal(withCopy.seasons[CURRENT_YEAR - 2].plots[0].cropId, null);
+
+  // Copy explicitly from a chosen sourceYear that has 2 plots
+  const multiYearField = {
+    ...withSingle,
+    seasons: {
+      ...withSingle.seasons,
+      [CURRENT_YEAR]: {
+        year: CURRENT_YEAR,
+        plots: [
+          { id: 701, year: CURRENT_YEAR, label: 'A', path: SAMPLE_PATH, areaHa: 10, cropId: 2 },
+          { id: 702, year: CURRENT_YEAR, label: 'B', path: SAMPLE_PATH, areaHa: 10, cropId: 3 },
+        ],
+      },
+    },
+  };
+  const withChosenSource = await createSeason(multiYearField, {
+    mode: 'copy',
+    year: CURRENT_YEAR - 3,
+    sourceYear: CURRENT_YEAR,
+  });
+  assert.equal(withChosenSource.seasons[CURRENT_YEAR - 3].plots.length, 2);
+  assert.equal(withChosenSource.seasons[CURRENT_YEAR - 3].plots[0].label, 'A');
+  assert.equal(withChosenSource.seasons[CURRENT_YEAR - 3].plots[1].label, 'B');
 });
 
 test('6. cropsApi: listCrops propagates server errors when authenticated', async () => {

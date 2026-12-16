@@ -8,7 +8,7 @@ import {
   formatPriceUahT,
   formatTons,
 } from '../lib/normalizeAnalysis';
-import { formulaLabel, placeLabel } from '../lib/rankingView';
+import { placeLabel } from '../lib/rankingView';
 import { EconomicsFlags, EconomicsNotes, ProfitBadge } from './RankingBits';
 
 const OUTCOME_STYLE = {
@@ -25,21 +25,20 @@ const GROUP_LABELS = {
 };
 
 function RatingBreakdown({ crop, ranking }) {
-  const formula = formulaLabel(ranking.weights);
   const indexText = (value) => (value != null ? formatNumberUk(value, 1) : '—');
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-border-soft p-4">
       <div className="grid gap-2.5 sm:grid-cols-3">
         <div className="rounded-xl bg-brand-tint px-3.5 py-2.5">
-          <div className="text-[12px] font-semibold text-muted">Підсумковий рейтинг R</div>
+          <div className="text-[12px] font-semibold text-muted">Підсумковий рейтинг</div>
           <div className="mt-0.5 text-[20px] font-bold text-brand-dark">{indexText(crop.ratingIndex)}</div>
         </div>
         <div className="rounded-xl bg-surface-panel px-3.5 py-2.5">
-          <div className="text-[12px] font-semibold text-muted">Індекс придатності S</div>
+          <div className="text-[12px] font-semibold text-muted">Індекс придатності</div>
           <div className="mt-0.5 text-[20px] font-bold text-brand-text">{indexText(crop.suitabilityIndex)}</div>
         </div>
         <div className="rounded-xl bg-surface-panel px-3.5 py-2.5">
-          <div className="text-[12px] font-semibold text-muted">Індекс вигідності M</div>
+          <div className="text-[12px] font-semibold text-muted">Індекс вигідності</div>
           <div className="mt-0.5 text-[20px] font-bold text-brand-text">{indexText(crop.profitIndex)}</div>
         </div>
       </div>
@@ -72,8 +71,8 @@ function RatingBreakdown({ crop, ranking }) {
       </ul>
 
       <p className="m-0 text-[12.5px] leading-[1.5] text-muted">
-        {formula ? `${formula}. ` : ''}M відносний: це нормована маржа серед оцінених культур, тож вона змінюється,
-        коли змінюється набір культур. Високий рейтинг не гарантує прибутковість.
+        Індекс вигідності є відносним серед оцінених культур, тож він змінюється, коли змінюється набір культур.
+        Високий рейтинг не гарантує прибутковість.
       </p>
     </div>
   );
