@@ -11,7 +11,7 @@ const TONE_CLASSES = {
   error: 'border-[#f3c9c5] bg-danger-soft text-danger',
 };
 
-export default function ResultsHeader({ data, onExportPdf }) {
+export default function ResultsHeader({ data, onExportPdf, exportingPdf = false }) {
   const { field, meta, status, isDemoView } = data;
   const statusInfo = STATUS_META[status] || STATUS_META.ok;
   const badgeClass = TONE_CLASSES[statusInfo.tone] || TONE_CLASSES.neutral;
@@ -42,12 +42,12 @@ export default function ResultsHeader({ data, onExportPdf }) {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 print:hidden">
+          <div className="flex flex-wrap items-center gap-2.5 print:hidden" data-pdf-ignore="true">
             {onExportPdf && (
-              <Button variant="secondary" size="sm" onClick={onExportPdf}>
+              <Button variant="secondary" size="sm" disabled={exportingPdf} onClick={onExportPdf}>
                 <span className="inline-flex items-center gap-1.5">
                   <IconDownload size={16} />
-                  <span>Зберегти PDF</span>
+                  <span>{exportingPdf ? 'Формуємо PDF…' : 'Зберегти PDF'}</span>
                 </span>
               </Button>
             )}

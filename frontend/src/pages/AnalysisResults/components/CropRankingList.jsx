@@ -41,7 +41,7 @@ function IndexBar({ value }) {
   );
 }
 
-export default function CropRankingList({ crops, ranking, selectedCropId, onSelect }) {
+export default function CropRankingList({ crops, ranking, selectedCropId, onSelect, forceTable = false }) {
   const [showAll, setShowAll] = useState(false);
   if (!crops.length) return null;
 
@@ -70,7 +70,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
       </div>
 
       {/* Desktop table */}
-      <div className="hidden overflow-x-auto md:block print:block print:overflow-visible">
+      <div className={forceTable ? 'block overflow-visible' : 'hidden overflow-x-auto md:block print:block print:overflow-visible'}>
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border-main text-[11.5px] font-bold tracking-[0.5px] text-muted uppercase">
@@ -149,7 +149,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
       </div>
 
       {/* Mobile cards */}
-      <div className="flex flex-col gap-2.5 md:hidden print:hidden">
+      <div className={forceTable ? 'hidden' : 'flex flex-col gap-2.5 md:hidden print:hidden'}>
         {shown.map((crop) => {
           const selected = crop.cropId === selectedCropId;
           const main = mainIndex(crop, ranking);
@@ -219,6 +219,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
           type="button"
           onClick={() => setShowAll((v) => !v)}
           aria-expanded={showAll}
+          data-pdf-ignore="true"
           className="cursor-pointer self-start bg-transparent py-1 text-[14px] font-semibold text-brand-dark hover:underline print:hidden"
         >
           {showAll ? `Показати лише топ-${TOP_N}` : `Показати всі культури (${crops.length})`}

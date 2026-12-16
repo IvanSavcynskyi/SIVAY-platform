@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import Button from '../../../components/Button/Button';
 import { IconCheck, IconSearch } from '../../../components/AnalysisIcons/AnalysisIcons';
 import { CROPS } from '../../../constants/crops';
-import { filterModelSupportedCrops, isEvaluatedByModel, listCrops } from '../../../services/cropsApi';
+import { filterModelSupportedCrops, listCrops } from '../../../services/cropsApi';
 import { formatHa } from '../../../utils/format';
 import { Chip, InfoNote, LinkButton } from './ui';
 
@@ -248,11 +248,6 @@ export default function CropsStep({
                       {checked && <IconCheck size={14} />}
                     </span>
                     <span className="flex-1 text-[15px] font-semibold text-brand-text">{crop.name}</span>
-                    {!isEvaluatedByModel(crop) && (
-                      <span className="rounded-full bg-surface-panel px-2 py-0.5 text-[11.5px] text-muted">
-                        Модель не оцінює
-                      </span>
-                    )}
                     <span className="text-[13px] text-muted">{crop.group}</span>
                   </label>
                 </li>
