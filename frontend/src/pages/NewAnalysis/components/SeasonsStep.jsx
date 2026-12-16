@@ -96,6 +96,8 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
   const editPlotsRef = useRef([]);
   const [tool, setTool] = useState('split');
   const [mergeSel, setMergeSel] = useState(NO_IDS);
+  const [newSeasonMode, setNewSeasonMode] = useState('single');
+  const [newSeasonSourceYear, setNewSeasonSourceYear] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState(() => {
@@ -225,16 +227,39 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
     return true;
   };
 
-  const handleNewSeason = () => {
+  const openNewSeason = () => {
+    if (busy) return;
+    setNotice(null);
+    const yearWithSplit = years.find((y) => (fieldSeasons?.[y]?.plots?.length ?? 0) > 1);
+    const defaultSource = yearWithSplit ?? earliestYear;
+    setNewSeasonSourceYear(defaultSource);
+    setNewSeasonMode(yearWithSplit ? 'copy' : 'single');
+    setMode('newSeason');
+  };
+
+  const handleNewSeason = ({ openSplitAfter = false } = {}) => {
     if (busy) return;
     setNotice(null);
     return run(async () => {
       const targetYear = earliestYear - 1;
-      const updated = await createSeason(field, { mode: 'single', year: targetYear });
+      const updated = await createSeason(field, {
+        mode: newSeasonMode,
+        year: targetYear,
+        sourceYear: newSeasonMode === 'copy' ? newSeasonSourceYear : null,
+      });
       onFieldChange(updated);
       setActiveYear(targetYear);
-      setMode('view');
-      info(`Сезон ${targetYear} створено.`);
+      if (openSplitAfter && newSeasonMode === 'single') {
+        const createdPlots = updated?.seasons?.[targetYear]?.plots || [];
+        setEdit(createdPlots.map((p) => ({ ...p })));
+        setTool('split');
+        setMergeSel(NO_IDS);
+        setMode('edit');
+        info(`Сезон ${targetYear} створено. Проведіть лінію на карті, щоб поділити поле.`);
+      } else {
+        setMode('view');
+        info(`Сезон ${targetYear} створено.`);
+      }
     });
   };
 
@@ -279,7 +304,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                   disabled={busy}
                   layout="compact"
                   onSelectYear={selectYear}
-                  onAddSeason={handleNewSeason}
+                  onAddSeason={openNewSeason}
                 />
               </div>
 
@@ -497,7 +522,7 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
                 disabled={busy}
                 layout="compact"
                 onSelectYear={selectYear}
-                onAddSeason={handleNewSeason}
+                onAddSeason={openNewSeason}
               />
             </div>
             <p className="m-0 text-[13.5px] font-semibold text-muted">
@@ -599,6 +624,119 @@ export default function SeasonsStep({ field, onFieldChange, onConfirm }) {
               </Button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* State 4: New previous season picker */}
+      {mode === 'newSeason' && (
+        <div className="mx-auto flex w-full max-w-[680px] flex-col gap-4 rounded-2xl border border-border-main bg-white p-5 shadow-card">
+          <div>
+            <h3 className="m-0 text-[18px] font-bold text-brand-text">
+              Додати попередній сезон · {earliestYear - 1}
+            </h3>
+            <p className="m-0 mt-1 text-[13.5px] leading-[1.5] text-muted">
+              Оберіть, як сформувати ділянки для {earliestYear - 1} року. Попередні та наступні сезони не зміняться.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <label
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-colors ${
+                newSeasonMode === 'copy'
+                  ? 'border-brand bg-brand-tint'
+                  : 'border-border-main bg-white hover:border-brand/50'
+              }`}
+            >
+              <input
+                type="radio"
+                name="new-season-mode"
+                className="mt-1 h-4 w-4 accent-[#19c463]"
+                checked={newSeasonMode === 'copy'}
+                onChange={() => setNewSeasonMode('copy')}
+              />
+              <div className="min-w-0 flex-1">
+                <span className="block text-[15px] font-bold text-brand-text">
+                  Обрати розбивку з іншого року
+                </span>
+                <span className="mt-0.5 block text-[13px] leading-[1.45] text-muted">
+                  Скопіювати контури ділянок із уже збереженого сезону (без культур).
+                </span>
+
+                {newSeasonMode === 'copy' && years.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {years.map((y) => {
+                      const count = Array.isArray(fieldSeasons?.[y]?.plots) ? fieldSeasons[y].plots.length : 1;
+                      const selectedSource = Number(newSeasonSourceYear) === y;
+                      return (
+                        <Chip
+                          key={y}
+                          active={selectedSource}
+                          className="min-h-9 px-3 text-[13px]"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setNewSeasonSourceYear(y);
+                          }}
+                        >
+                          {y} · {count} {plotsWord(count)}
+                        </Chip>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </label>
+
+            <label
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-colors ${
+                newSeasonMode === 'single'
+                  ? 'border-brand bg-brand-tint'
+                  : 'border-border-main bg-white hover:border-brand/50'
+              }`}
+            >
+              <input
+                type="radio"
+                name="new-season-mode"
+                className="mt-1 h-4 w-4 accent-[#19c463]"
+                checked={newSeasonMode === 'single'}
+                onChange={() => setNewSeasonMode('single')}
+              />
+              <div className="min-w-0 flex-1">
+                <span className="block text-[15px] font-bold text-brand-text">
+                  Самостійно розбити ділянку (одне поле)
+                </span>
+                <span className="mt-0.5 block text-[13px] leading-[1.45] text-muted">
+                  Створити сезон з одним цілим полем — ви зможете одразу поділити його на ділянки або вказати одну культуру.
+                </span>
+              </div>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setMode('view');
+                setNotice(null);
+              }}
+            >
+              Скасувати
+            </Button>
+            {newSeasonMode === 'single' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => handleNewSeason({ openSplitAfter: true })}
+              >
+                Створити й розбити
+              </Button>
+            )}
+            <Button size="sm" disabled={busy} onClick={() => handleNewSeason({ openSplitAfter: false })}>
+              {busy ? 'Створюємо…' : `Створити сезон ${earliestYear - 1}`}
+            </Button>
+          </div>
         </div>
       )}
 

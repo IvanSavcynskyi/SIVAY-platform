@@ -221,7 +221,7 @@ export async function saveSeasonLayout(fieldId, year, plots) {
   return clone(field);
 }
 
-export async function createSeason(fieldId, { mode = 'copy', year: explicitYear } = {}) {
+export async function createSeason(fieldId, { mode = 'copy', year: explicitYear, sourceYear = null } = {}) {
   const serverMode = isServerField(fieldId);
   const db = serverMode ? null : read();
   const field = serverMode ? normalizeField(clone(fieldId)) : getField(db, fieldId);
@@ -241,7 +241,11 @@ export async function createSeason(fieldId, { mode = 'copy', year: explicitYear 
     throw fail('SEASON_EXISTS', `Сезон ${targetYear} уже існує.`);
   }
 
-  const sourceSeason = field.seasons[minYear] || Object.values(field.seasons)[0];
+  const resolvedSourceYear = sourceYear != null ? Number(sourceYear) : null;
+  const sourceSeason =
+    (resolvedSourceYear != null && field.seasons[resolvedSourceYear]) ||
+    field.seasons[minYear] ||
+    Object.values(field.seasons)[0];
 
   const draftPlots =
     mode === 'copy' && sourceSeason && Array.isArray(sourceSeason.plots) && sourceSeason.plots.length > 0

@@ -4,7 +4,7 @@ import {
   formatPriceUahT,
   formatTons,
 } from '../lib/normalizeAnalysis';
-import { formulaLabel, mainIndex, topBadgeLabel } from '../lib/rankingView';
+import { mainIndex, topBadgeLabel } from '../lib/rankingView';
 import { EconomicsFlags, EconomicsNotes, ProfitBadge } from './RankingBits';
 
 export default function TopCropCard({ crop, ranking }) {
@@ -16,7 +16,6 @@ export default function TopCropCard({ crop, ranking }) {
   const econ = crop.economics;
   const marginPositive = econ.marginUahField != null && econ.marginUahField > 0;
   const marginNegative = econ.marginUahField != null && econ.marginUahField < 0;
-  const formula = formulaLabel(ranking?.weights);
 
   return (
     <section
@@ -72,7 +71,7 @@ export default function TopCropCard({ crop, ranking }) {
         </div>
         <p className="m-0 mt-1.5 text-[12px] text-muted">
           {modern
-            ? `${formula ? `${formula}, ` : ''}де S — індекс придатності, M — індекс вигідності відносно оцінених культур (0–100). Не є ймовірністю врожаю.`
+            ? 'Підсумковий рейтинг поєднує придатність поля та економічну вигідність (0–100). Не є ймовірністю врожаю.'
             : 'Оцінка придатності у шкалі 0–100 (не є ймовірністю врожаю).'}
         </p>
         {modern && main == null && (

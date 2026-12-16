@@ -70,7 +70,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
       </div>
 
       {/* Desktop table */}
-      <div className="hidden overflow-x-auto md:block">
+      <div className="hidden overflow-x-auto md:block print:block print:overflow-visible">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-border-main text-[11.5px] font-bold tracking-[0.5px] text-muted uppercase">
@@ -149,7 +149,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
       </div>
 
       {/* Mobile cards */}
-      <div className="flex flex-col gap-2.5 md:hidden">
+      <div className="flex flex-col gap-2.5 md:hidden print:hidden">
         {shown.map((crop) => {
           const selected = crop.cropId === selectedCropId;
           const main = mainIndex(crop, ranking);
@@ -219,7 +219,7 @@ export default function CropRankingList({ crops, ranking, selectedCropId, onSele
           type="button"
           onClick={() => setShowAll((v) => !v)}
           aria-expanded={showAll}
-          className="cursor-pointer self-start bg-transparent py-1 text-[14px] font-semibold text-brand-dark hover:underline"
+          className="cursor-pointer self-start bg-transparent py-1 text-[14px] font-semibold text-brand-dark hover:underline print:hidden"
         >
           {showAll ? `Показати лише топ-${TOP_N}` : `Показати всі культури (${crops.length})`}
         </button>
