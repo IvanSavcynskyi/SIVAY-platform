@@ -48,9 +48,9 @@ const TEAM_MEMBERS = [
   },
   {
     id: 5,
-    name: 'Дарина Кравчук',
-    role: 'Senior Frontend Engineer & UI/UX',
-    bio: 'Створює швидкі, зручні та доступні веб-інтерфейси для фермерів. Відповідає за інтерактивну картографію Google Maps, оптимізацію роботи на планшетах у польових умовах та дизайн-систему.',
+    name: 'Юрій Борисьонок',
+    role: 'Data Engineer',
+    bio: 'Будую пайплайни, валідую дані та оптимізовую їх завантаження для алгоритмів підбору культур.',
     skills: ['React', 'Tailwind CSS', 'Google Maps API', 'UI/UX', 'Адаптивність'],
     email: 'd.kravchuk@sivay.com.ua',
     linkedin: 'https://linkedin.com',
