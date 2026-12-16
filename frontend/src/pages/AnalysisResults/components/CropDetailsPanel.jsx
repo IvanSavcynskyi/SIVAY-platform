@@ -78,12 +78,14 @@ function RatingBreakdown({ crop, ranking }) {
   );
 }
 
-export default function CropDetailsPanel({ crop, ranking }) {
+export default function CropDetailsPanel({ crop, ranking, showBothTabs = false }) {
   const [tab, setTab] = useState('agronomy');
 
   if (!crop) return null;
 
   const econ = crop.economics;
+  const showAgronomy = showBothTabs || tab === 'agronomy';
+  const showEconomics = showBothTabs || tab === 'economics';
 
   return (
     <section
@@ -100,29 +102,31 @@ export default function CropDetailsPanel({ crop, ranking }) {
           </h2>
         </div>
 
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Розділи детального аналізу">
-          <Chip
-            active={tab === 'agronomy'}
-            role="tab"
-            aria-selected={tab === 'agronomy'}
-            onClick={() => setTab('agronomy')}
-          >
-            Агрономічний аналіз
-          </Chip>
-          <Chip
-            active={tab === 'economics'}
-            role="tab"
-            aria-selected={tab === 'economics'}
-            onClick={() => setTab('economics')}
-          >
-            Економічний аналіз
-          </Chip>
-        </div>
+        {!showBothTabs && (
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Розділи детального аналізу">
+            <Chip
+              active={tab === 'agronomy'}
+              role="tab"
+              aria-selected={tab === 'agronomy'}
+              onClick={() => setTab('agronomy')}
+            >
+              Агрономічний аналіз
+            </Chip>
+            <Chip
+              active={tab === 'economics'}
+              role="tab"
+              aria-selected={tab === 'economics'}
+              onClick={() => setTab('economics')}
+            >
+              Економічний аналіз
+            </Chip>
+          </div>
+        )}
       </div>
 
       {ranking?.isModern && <RatingBreakdown crop={crop} ranking={ranking} />}
 
-      {tab === 'agronomy' ? (
+      {showAgronomy && (
         <div className="flex flex-col gap-4" role="tabpanel">
           {crop.scoreExplanation && (
             <div className="rounded-2xl bg-surface-panel p-4">
@@ -234,7 +238,8 @@ export default function CropDetailsPanel({ crop, ranking }) {
             </>
           )}
         </div>
-      ) : (
+      )}
+      {showEconomics && (
         <div className="flex flex-col gap-4" role="tabpanel">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="rounded-2xl border border-border-soft p-4">

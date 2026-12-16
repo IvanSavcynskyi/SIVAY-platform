@@ -26,7 +26,7 @@ function boundarySvgPath(path, width = 360, height = 220, pad = 22) {
     .join(' ');
 }
 
-export default function FieldSummaryMap({ field, isPdfExport = false }) {
+export default function FieldSummaryMap({ field, isPdfExport = false, pdfMapImage = null }) {
   const path = field?.path;
   const hasGeometry = Array.isArray(path) && path.length >= 3;
 
@@ -52,18 +52,26 @@ export default function FieldSummaryMap({ field, isPdfExport = false }) {
 
       {hasGeometry ? (
         isPdfExport ? (
-          <div className="flex h-[230px] w-full items-center justify-center rounded-2xl border border-border-soft bg-surface-alt p-3">
-            <svg viewBox="0 0 360 220" className="h-full w-full" role="img" aria-label="Схема меж поля">
-              <polygon
-                points={boundarySvgPath(path)}
-                fill="#19c463"
-                fillOpacity="0.24"
-                stroke="#0b5a3e"
-                strokeWidth="3"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          pdfMapImage ? (
+            <img
+              src={pdfMapImage}
+              alt="Супутникова карта поля"
+              className="h-[230px] w-full rounded-2xl border border-border-soft object-cover"
+            />
+          ) : (
+            <div className="flex h-[230px] w-full items-center justify-center rounded-2xl border border-border-soft bg-surface-alt p-3">
+              <svg viewBox="0 0 360 220" className="h-full w-full" role="img" aria-label="Схема меж поля">
+                <polygon
+                  points={boundarySvgPath(path)}
+                  fill="#19c463"
+                  fillOpacity="0.24"
+                  stroke="#0b5a3e"
+                  strokeWidth="3"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          )
         ) : (
           <GoogleMapView
             focus={focus}

@@ -11,7 +11,7 @@ import { listCrops } from '../../services/cropsApi';
 import { formatHa } from '../../utils/format';
 import { Chip, InfoNote } from '../NewAnalysis/components/ui';
 import { DEMO_SCENARIOS, getDemoScenario } from './lib/demoResults';
-import { exportAnalysisToPdf } from './lib/exportAnalysisPdf';
+import { exportAnalysisToPdf, fetchStaticMapDataUrl } from './lib/exportAnalysisPdf';
 import { normalizeAnalysis } from './lib/normalizeAnalysis';
 import { resolveSessionAnalysis } from './lib/sessionResults';
 import CropDetailsPanel from './components/CropDetailsPanel';
@@ -35,6 +35,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
   const [cropsList, setCropsList] = useState(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [pdfMapImage, setPdfMapImage] = useState(null);
   const pdfContainerRef = useRef(null);
 
   useEffect(() => {
@@ -255,6 +256,8 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
     setExportingPdf(true);
     setExportError('');
     try {
+      const staticMapUrl = await fetchStaticMapDataUrl(data.field?.path);
+      setPdfMapImage(staticMapUrl);
       await new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(resolve))
       );
@@ -265,6 +268,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
       setExportError('Не вдалося сформувати PDF. Спробуйте ще раз.');
     } finally {
       setExportingPdf(false);
+      setPdfMapImage(null);
     }
   };
 
@@ -367,7 +371,7 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
                   title="Помилка відображення карти"
                   message="Не вдалося відобразити карту поля."
                 >
-                  <FieldSummaryMap field={data.field} isPdfExport={exportingPdf} />
+                  <FieldSummaryMap field={data.field} isPdfExport={exportingPdf} pdfMapImage={pdfMapImage} />
                 </ErrorBoundary>
               </div>
 
@@ -387,7 +391,18 @@ export default function AnalysisResults({ mode = 'demo', analysisId = null }) {
                 forceTable={exportingPdf}
               />
 
-              <CropDetailsPanel crop={activeCrop} ranking={data.ranking} />
+              {exportingPdf ? (
+                data.crops.map((crop) => (
+                  <CropDetailsPanel
+                    key={crop.cropId}
+                    crop={crop}
+                    ranking={data.ranking}
+                    showBothTabs
+                  />
+                ))
+              ) : (
+                <CropDetailsPanel crop={activeCrop} ranking={data.ranking} />
+              )}
 
               <FieldConditionsPanel conditions={data.conditions} />
             </>
