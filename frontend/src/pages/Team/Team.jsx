@@ -4,13 +4,13 @@ import Icon from '../../components/Icon/Icon';
 const TEAM_MEMBERS = [
   {
     id: 1,
-    name: 'Олександр Коваль',
-    role: 'Співзасновник & CEO',
-    bio: 'Понад 10 років досвіду управління в агробізнесі та запуску цифрових рішень. Відповідає за стратегічне бачення платформи SIVAY, партнерські програми з агрохолдингами та залучення інвестицій.',
-    skills: ['Стратегія', 'AgriTech', 'Інвестиції', 'Партнерства'],
-    email: 'o.koval@sivay.com.ua',
-    github: null,
-    photo: '/images/team/yurii_borysonok.jpg',
+    name: 'Анастасія Єрченко',
+    role: 'Product Owner',
+    bio: 'Створила концепцію SIVAY, досліджую ринок, визначаю продуктову стратегію, координую команду та контролюю реалізацію проєкту.',
+    skills: ['Business Analysis', 'Product Strategy', 'Market Research', 'Team coordination'],
+    email: 'yerchenkoanastasiia@gmail.com',
+    github: 'https://github.com/anastasiiayerchenko',
+    photo: '/images/team/anastasia_yerchenko.jpg',
   },
   {
     id: 2,
@@ -25,7 +25,7 @@ const TEAM_MEMBERS = [
   {
     id: 3,
     name: 'Юліана Гаєвич',
-    role: 'DevOps & Backend-розробниця',
+    role: 'BackEnd & DevOps Engineer',
     bio: 'Створювала API-ендпоінти для інтеграції з фронтендом, допрацьовувала базу даних і тестувала коректність роботи платформи SIVAY.',
     skills: ['REST API', 'PostgreSQL', 'Інтеграція', 'Тестування', 'Python'],
     email: 'yulianaworkstudy@gmail.com',
