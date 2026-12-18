@@ -55,7 +55,7 @@ const TEAM_MEMBERS = [
     email: 'd.kravchuk@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: 'https://github.com',
-    photo: null,
+    photo: '/images/team/yurii.jpg',
   },
   {
     id: 6,
