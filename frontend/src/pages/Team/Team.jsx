@@ -1,78 +1,6 @@
 import AppLink from '../../components/AppLink/AppLink';
 import Icon from '../../components/Icon/Icon';
-
-const TEAM_MEMBERS = [
-  {
-    id: 1,
-    name: 'Анастасія Єрченко',
-    role: 'Product Owner',
-    bio: 'Створила концепцію SIVAY, досліджую ринок, визначаю продуктову стратегію, координую команду та контролюю реалізацію проєкту.',
-    skills: ['Business Analysis', 'Product Strategy', 'Market Research', 'Team coordination'],
-    email: 'yerchenkoanastasiia@gmail.com',
-    github: 'https://github.com/anastasiiayerchenko',
-    photo: '/images/team/anastasia_yerchenko.jpg',
-  },
-  {
-    id: 2,
-    name: 'Іван Савчинський',
-    role: 'AI Developer',
-    bio: 'Розробляю програмне забезпечення та моделі машинного навчання. Працюю з частиною аналізу та прогнозу для рішення SIVAY',
-    skills: ['AI/ML', 'TypeScript', 'Python'],
-    email: 'ivansavchyn2207@gmail.com',
-    github: 'https://github.com/IvanSavcynskyi',
-    photo: '/images/team/ivan_savcynskyi.jpg',
-  },
-  {
-    id: 3,
-    name: 'Юліана Гаєвич',
-    role: 'BackEnd & DevOps Engineer',
-    bio: 'Створювала API-ендпоінти для інтеграції з фронтендом, допрацьовувала базу даних і тестувала коректність роботи платформи SIVAY.',
-    skills: ['REST API', 'PostgreSQL', 'Integration', 'Testing', 'Python'],
-    email: 'yulianaworkstudy@gmail.com',
-    github: 'https://github.com/YulianaHaievych',
-    photo: '/images/team/yuliana_hayevuch.jpg',
-  },
-  {
-    id: 4,
-    name: 'Софія Войтів',
-    role: 'FrontEnd Developer',
-    bio: 'Розробляю користувацький інтерфейс, інтегрую його з API та забезпечую зручну адаптивну взаємодію з платформою.',
-    skills: ['React', 'JavaScript', 'Tailwind CSS', 'REST API', 'UI/UX'],
-    email: 'sofiavoitiv@gmail.com',
-    github: 'https://github.com/SofiaVoitiv',
-    photo: '/images/team/sofia_voitiv.jpg',
-  },
-  {
-    id: 5,
-    name: 'Юрій Борисьонок',
-    role: 'Data Engineer',
-    bio: 'Будую пайплайни, валідую дані та оптимізовую їх завантаження для алгоритмів підбору культур.',
-    skills: ['Python', 'SQL', 'PostgresSQL', 'FastAPI', 'Git'],
-    email: 'borysonokyurii@gmail.com',
-    github: 'https://github.com/yuriiborysonok',
-    photo: '/images/team/yurii_borysonok.jpg',
-  },
-  {
-    id: 6,
-    name: 'Денис Ільницький',
-    role: 'FrontEnd Developer',
-    bio: 'Відповідаю за клієнтську логіку платформи, створюю модульні компоненти, налаштовую маршрутизацію та інтегрую сервіси відображення даних.',
-    skills: ['React', 'JavaScript', 'REST API', 'Tailwind CSS', 'UI/UX'],
-    email: 'denysdenok@gmail.com',
-    github: 'https://github.com/DenFukt',
-    photo: '/images/team/denys_ilnytskyi.jpg',
-  },
-  {
-    id: 7,
-    name: 'Тетяна Мороз',
-    role: 'Керівник впровадження та підтримки',
-    bio: 'Супроводжує господарства від першого окресленого поля до збирання врожаю. Збирає живий зворотний зв’язок від агрономів, проводить навчальні сесії та допомагає з імпортом великих земельних банків.',
-    skills: ['Клієнтський досвід', 'Онбординг', 'Агроконсалтинг', 'Підтримка 24/7'],
-    email: 't.moroz@sivay.com.ua',
-    github: null,
-    photo: '/images/team/yurii_borysonok.jpg',
-  },
-];
+import { TEAM_MEMBERS } from '../../constants/teamMembers';
 
 const VALUES = [
   {
@@ -199,10 +127,12 @@ export default function Team() {
                 <div className="flex items-center gap-2">
                   {member.email && (
                     <a
-                      href={`mailto:${member.email}`}
+                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(member.email)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="grid h-8 w-8 place-items-center rounded-lg border border-border-main bg-white text-muted transition-colors hover:border-brand hover:bg-brand-soft hover:text-brand-dark"
                       title={`Написати на ${member.email}`}
-                      aria-label={`Електронна пошта ${member.name}`}
+                      aria-label={`Написати на Gmail ${member.name}`}
                     >
                       <Icon name="mail" size={15} />
                     </a>

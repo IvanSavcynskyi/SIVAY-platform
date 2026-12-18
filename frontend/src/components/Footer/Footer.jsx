@@ -1,12 +1,7 @@
 import AppLink from '../AppLink/AppLink';
 import Icon from '../Icon/Icon';
 import { ABOUT_LINK, INFO_LINKS, NAV_LINKS } from '../../constants/siteLinks';
-
-const TEAM_MEMBERS = Array.from({ length: 7 }, (_, index) => ({
-  id: index + 1,
-  name: `Учасник ${index + 1}`,
-  avatar: '/images/team/yurii_borysonok.jpg',
-}));
+import { TEAM_MEMBERS } from '../../constants/teamMembers';
 
 export default function Footer() {
   return (
@@ -88,8 +83,8 @@ export default function Footer() {
                     className="grid aspect-square place-items-center overflow-hidden rounded-full border-2 border-white bg-brand-soft text-brand-dark transition-transform hover:scale-105"
                     title={member.name}
                   >
-                    {member.avatar ? (
-                      <img src={member.avatar} alt={member.name} className="h-full w-full object-cover" />
+                    {member.photo ? (
+                      <img src={member.photo} alt={member.name} className="h-full w-full object-cover" />
                     ) : (
                       <>
                         <Icon name="user" className="h-[45%] w-[45%]" />
