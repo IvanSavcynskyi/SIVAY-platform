@@ -48,7 +48,7 @@ const TEAM_MEMBERS = [
     role: 'Data Engineer',
     bio: 'Будую пайплайни, валідую дані та оптимізовую їх завантаження для алгоритмів підбору культур.',
     skills: ['Python', 'SQL', 'PostgresSQL', 'FastAPI', 'Git'],
-    email: 'd.kravchuk@sivay.com.ua',
+    email: 'borysonokyurii@gmail.com',
     github: 'https://github.com/yuriiborysonok',
     photo: '/images/team/yurii_borysonok.jpg',
   },
