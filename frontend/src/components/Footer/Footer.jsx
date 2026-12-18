@@ -14,14 +14,17 @@ export default function Footer() {
       <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 pt-6 pb-3 md:gap-9 md:px-8 md:pt-12 md:pb-7 xl:px-20 xl:pt-14 xl:pb-8">
         <div className="flex flex-col gap-5 md:flex-row md:flex-wrap md:items-start md:justify-between md:gap-y-9 xl:flex-nowrap xl:gap-x-8">
           <section className="flex min-w-0 flex-col gap-2.5 md:flex-[0_0_320px] md:gap-4 xl:min-w-[240px] xl:flex-[0_1_340px]" aria-label="Про SIVAY">
-            <div className="flex items-center gap-2.5 md:gap-3">
-              <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[10px] bg-brand text-brand-darkest shadow-button md:h-11 md:w-11 md:rounded-xl">
-                <Icon name="sprout" size={20} className="md:h-[26px] md:w-[26px]" />
-              </span>
-              <div className="flex flex-col md:gap-0.5">
-                <span className="text-lg font-semibold leading-[1.2] tracking-[0.4px] text-brand-text md:text-[22px]">SIVAY</span>
-              </div>
-            </div>
+            <AppLink
+              href="/"
+              className="flex w-fit shrink-0 items-center no-underline"
+              aria-label="SIVAY — на головну"
+            >
+              <img
+                src="/images/logo_big.png"
+                alt="SIVAY"
+                className="h-[34px] w-auto object-contain md:h-11"
+              />
+            </AppLink>
             <p className="m-0 text-[13px] leading-[1.5] text-muted md:text-sm">
               Аналітика, яка допомагає фермерам приймати зважені рішення та підвищувати прибутковість
             </p>
