@@ -5,7 +5,7 @@ import { ABOUT_LINK, INFO_LINKS, NAV_LINKS } from '../../constants/siteLinks';
 const TEAM_MEMBERS = Array.from({ length: 7 }, (_, index) => ({
   id: index + 1,
   name: `Учасник ${index + 1}`,
-  avatar: null,
+  avatar: '/images/team/yurii_borysonok.jpg',
 }));
 
 export default function Footer() {
