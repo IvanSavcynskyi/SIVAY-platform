@@ -12,7 +12,7 @@ import {
   getUserInitials,
   validatePasswordForm,
   validateProfileForm,
-} from './lib/profileHelpers';
+} from './lib/profileHelpers'; 
 
 const INITIAL_PASSWORD_VALUES = {
   currentPassword: '',
