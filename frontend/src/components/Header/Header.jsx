@@ -6,6 +6,7 @@ import { useAuth } from '../../context/useAuth';
 import { useNotice } from '../Notice/useNotice';
 import { useAuthModal } from '../AuthModal/useAuthModal';
 import { NAV_LINKS } from '../../constants/siteLinks';
+import logo from '../../../public/images/logo_big.png';
 
 const WIDE_SCREEN_QUERY = '(min-width: 768px)';
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled])';
@@ -136,16 +137,18 @@ export default function Header({ activeLink = 'home' }) {
   return (
     <header
   className={`fixed top-0 left-0 z-[80] w-full border-b border-border-main bg-white transition-transform duration-300 ease-in-out ${isVisible ? '' : '-translate-y-full'}`}>
-      <div className="mx-auto flex min-h-[72px] max-w-[1440px] items-center justify-between px-4 py-3 md:flex-wrap md:gap-y-4 md:px-8 md:py-5 xl:min-h-[88px] xl:flex-nowrap xl:py-4">
-        <AppLink href="/" className="ml-0 mr-auto flex shrink-0 items-center gap-2.5 text-inherit no-underline md:ml-0 md:gap-3" aria-label="SIVAY — на головну">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#DCFCE7] text-brand-darkest shadow-button md:h-10 md:w-10">
-            <Icon name="sprout" size={22} className="md:h-6 md:w-6" />
-          </span>
-          <span className="translate-y-1 text-[25px] font-semibold leading-none tracking-[0.2px] text-[#315F45] md:translate-y-1.5 md:text-[32px]">
-            SIVAY
-          </span>
-        </AppLink>
-
+      <div className="mx-auto flex min-h-[72px] max-w-[1350px] items-center justify-between px-4 py-3 md:flex-wrap md:gap-y-4 md:px-8 md:py-5 xl:min-h-[88px] xl:flex-nowrap xl:py-4 xl:max-w-none xl:w-full xl:pl-[max(2rem,calc((100%_-_1350px)/2_+_2rem))] xl:pr-4">
+      <AppLink
+  href="/"
+  className="mr-auto flex shrink-0 items-center no-underline"
+  aria-label="SIVAY — на головну"
+>
+  <img
+    src={logo}
+    alt="SIVAY"
+    className="h-[40px] w-auto md:h-[48px] object-contain"
+  />
+</AppLink>
         <button
           ref={toggleRef}
           type="button"
