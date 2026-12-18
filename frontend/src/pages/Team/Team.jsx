@@ -11,7 +11,7 @@ const TEAM_MEMBERS = [
     email: 'o.koval@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: null,
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
   {
     id: 2,
@@ -22,7 +22,7 @@ const TEAM_MEMBERS = [
     email: 'o.shevchenko@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: 'https://github.com',
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
   {
     id: 3,
@@ -33,7 +33,7 @@ const TEAM_MEMBERS = [
     email: 'm.bondar@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: null,
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
   {
     id: 4,
@@ -44,7 +44,7 @@ const TEAM_MEMBERS = [
     email: 'ya.melnyk@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: 'https://github.com',
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
   {
     id: 5,
@@ -66,7 +66,7 @@ const TEAM_MEMBERS = [
     email: 'b.savchenko@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: 'https://github.com',
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
   {
     id: 7,
@@ -77,7 +77,7 @@ const TEAM_MEMBERS = [
     email: 't.moroz@sivay.com.ua',
     linkedin: 'https://linkedin.com',
     github: null,
-    photo: null,
+    photo: '/images/team/yurii_borysonok.jpg',
   },
 ];
 
