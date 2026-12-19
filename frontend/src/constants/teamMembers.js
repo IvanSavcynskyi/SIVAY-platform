@@ -63,7 +63,7 @@ export const TEAM_MEMBERS = [
     id: 7,
     name: 'Юрій Вільчинський',
     role: 'DevOps & BackEnd Engineer',
-    bio: 'Проектую реляційні моделі БД, побудовою та тестуванням API-ендпоінтів, а також інтеграцією бекенду з фронтендом і моделлю машинного навчання.',
+    bio: 'Проектую реляційні моделі БД, будую та тестую API-ендпоінти, а також інтегрую бекенд з фронтендом і моделлю машинного навчання.',
     skills: ['Python', 'FastAPI', 'PostgreSQL', 'Alembic', 'SQLAlchemy'],
     email: 'yurii.vilchynskyi.work@gmail.com',
     github: 'https://github.com/YuretsV',
